@@ -361,3 +361,7 @@ Before pushing: `npm run lint && npm run format:check && npm test`.
 _Fork it. Self-host it. Own your data._
 
 </div>
+
+---
+
+Built by [Krishna GSVV](https://vkrishna04.me). Project page: [vkrishna04.me/projects/code-ledger](https://vkrishna04.me/projects/code-ledger).
