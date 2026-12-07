@@ -333,7 +333,12 @@ export async function resetRepo() {
   desiredFiles.set("index.json", _buildIndexJson(problems));
 
   // 3. Stray files: in repo but not in desired set and not infra
-  const INFRA = new Set(["index.html", "README.md", ".github/workflows/deploy-pages.yml"]);
+  const INFRA = new Set([
+    "index.html",
+    "README.md",
+    ".nojekyll",
+    ".github/workflows/deploy-pages.yml",
+  ]);
   const strayPaths = [...existingPaths].filter((p) => !desiredFiles.has(p) && !INFRA.has(p));
   assertLocalNotEmpty(problems, strayPaths.length, "Repo reset");
 
@@ -379,7 +384,12 @@ export async function forceRebuildRepo() {
   );
 
   // Leave infrastructure files alone
-  const INFRA = new Set(["index.html", "README.md", ".github/workflows/deploy-pages.yml"]);
+  const INFRA = new Set([
+    "index.html",
+    "README.md",
+    ".nojekyll",
+    ".github/workflows/deploy-pages.yml",
+  ]);
   const deletable = [...existingPaths].filter((p) => !INFRA.has(p));
 
   // Read local storage before committing the deletion. The clear is its own

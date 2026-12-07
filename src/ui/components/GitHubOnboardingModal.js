@@ -1257,6 +1257,8 @@ async function initializeRepository(owner, repo, token) {
         // even when served from a custom domain, where hostname-derivation fails.
         content: getPagesHtml({ owner, repo }),
       },
+      // Keeps a branch-sourced Pages deploy from running Jekyll over solutions.
+      { path: ".nojekyll", mode: "100644", type: "blob", content: "" },
       {
         path: ".gitignore",
         mode: "100644",

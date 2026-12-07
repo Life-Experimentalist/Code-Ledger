@@ -6,6 +6,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- The GitHub Pages dashboard is now published with an empty `.nojekyll` at the repository
+  root. On a "Deploy from a branch" Pages source, Jekyll ran over the solutions and a
+  `{{` inside a problem README failed every deploy. Existing repositories get the file on
+  their next publish. An existing `.nojekyll` is left alone, and a repository with its own
+  `_config.yml` or `_config.yaml` does not get one.
+
 ## [1.9.1] — 2026-09-03
 
 ### Fixed

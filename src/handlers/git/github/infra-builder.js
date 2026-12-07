@@ -340,6 +340,18 @@ async function _buildDynamicFiles(owner, repo, branch, token, settings, indexMet
       type: "blob",
       content: pageHtml,
     });
+
+    // On a "Deploy from a branch" Pages source Jekyll runs, and a `{{` in a
+    // problem README fails the whole deploy. Leave an existing .nojekyll as it
+    // is, and respect a repo that configures Jekyll itself.
+    try {
+      const root = await listDirectory(owner, repo, "", token);
+      if (!root.some((e) => /^(\.nojekyll|_config\.ya?ml)$/.test(e.name))) {
+        items.push({ path: ".nojekyll", mode: "100644", type: "blob", content: "" });
+      }
+    } catch (_) {
+      // Root unreadable: do not write blind, the next commit tries again.
+    }
   }
 
   // ── README: read-before-write so user content outside the markers is kept ──

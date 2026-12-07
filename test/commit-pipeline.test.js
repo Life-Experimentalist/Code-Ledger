@@ -392,6 +392,53 @@ describe("commit pipeline — failures surface, they do not vanish", () => {
   });
 });
 
+describe("commit pipeline: .nojekyll beside the Pages dashboard", () => {
+  /** Runs a commit with infra against a repo whose root holds `names`. */
+  async function publish(names, overrides = {}) {
+    const gh = install({
+      "GET /contents/": (_c, _s, json) => json(names.map((name) => ({ name, type: "file" }))),
+      ...overrides,
+    });
+    await new GitHubHandler().commit(FILES, "msg", "CodeLedger-Sync");
+    const paths = gh.state.treeItems.map((t) => t.path);
+    return { paths, nojekyll: gh.state.treeItems.find((t) => t.path === ".nojekyll") };
+  }
+
+  test("an existing repo without one gets an empty .nojekyll with the dashboard", async () => {
+    const { paths, nojekyll } = await publish(["index.html", "index.json", "problems"]);
+    assert.ok(paths.includes("index.html"));
+    assert.equal(nojekyll.content, "", "the empty string must survive to the tree");
+    assert.ok(!("sha" in nojekyll), "a sha key would turn the write into a delete");
+  });
+
+  test("an existing .nojekyll is not overwritten", async () => {
+    const { nojekyll } = await publish([".nojekyll", "index.html"]);
+    assert.equal(nojekyll, undefined);
+  });
+
+  test("a repo with its own Jekyll config is left to Jekyll", async () => {
+    for (const config of ["_config.yml", "_config.yaml"]) {
+      const { nojekyll } = await publish([config, "index.html"]);
+      assert.equal(nojekyll, undefined, config);
+    }
+  });
+
+  test("nothing is written when the dashboard is switched off", async () => {
+    useSettings({ github_repo: "CodeLedger-Sync", github_pages: false });
+    const { paths, nojekyll } = await publish([]);
+    assert.ok(!paths.includes("index.html"));
+    assert.equal(nojekyll, undefined);
+  });
+
+  test("an unreadable repo root skips the file but not the commit", async () => {
+    const { paths, nojekyll } = await publish([], {
+      "GET /contents/": (_c, _s, json) => json({ message: "Server Error" }, 500),
+    });
+    assert.equal(nojekyll, undefined);
+    assert.ok(paths.includes(FILES[0].path));
+  });
+});
+
 describe("commit payload assembly", () => {
   test("omits parents for a root commit so an empty repo can be initialised", () => {
     const payload = buildCommitPayload("init", "t1", null);

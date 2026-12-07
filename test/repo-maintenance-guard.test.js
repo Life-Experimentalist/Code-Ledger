@@ -157,4 +157,14 @@ describe("the guard does not block legitimate work", () => {
       "a stray file is still deleted when the store is non-empty",
     );
   });
+
+  it("neither rebuild deletes .nojekyll as a stray", async () => {
+    stored = [{ id: "lc-two-sum", titleSlug: "two-sum", platform: "leetcode", code: "x" }];
+
+    for (const rebuild of [resetRepo, forceRebuildRepo]) {
+      installGit([".nojekyll", "problems/stale/leetcode/lc-stale.py"]);
+      await rebuild();
+      assert.deepEqual(commits[0].deletes, ["problems/stale/leetcode/lc-stale.py"], rebuild.name);
+    }
+  });
 });
