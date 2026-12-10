@@ -1,0 +1,10 @@
+# CodeLedger
+
+> A browser extension that commits your accepted competitive programming solutions to your own GitHub repository.
+
+Each accepted solution is saved with its code and problem statement, with an optional AI review, so practice becomes a history you can review later.
+
+## Links
+
+- [Live site](https://codeledger.vkrishna04.me/)
+- [GitHub repository](https://github.com/Life-Experimentalist/Code-Ledger)

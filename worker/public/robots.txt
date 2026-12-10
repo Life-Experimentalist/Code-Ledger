@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 
 # The API is a machine surface, not content. Crawling it wastes budget and the
 # OAuth routes issue redirects to github.com.
