@@ -522,7 +522,7 @@ export function getPagesHtml(opts = {}) {
       <div class="pagination" id="pg"></div>
     </div>
 
-    <div class="footer" id="ft">Tracked by <a href="https://codeledger.vkrishna04.me" target="_blank" rel="noreferrer">CodeLedger</a></div>
+    <div class="footer" id="ft">Tracked by <a href="https://codeledger.vkrishna04.me" target="_blank" rel="noreferrer">CodeLedger</a>${repoOwner === "VKrishna04" ? ' · <a href="https://vkrishna04.me" target="_blank">vkrishna04.me</a>' : ""}</div>
   </div>
 
   <!-- Floating image/report panel -->
@@ -1683,7 +1683,7 @@ export function getPagesHtml(opts = {}) {
         if (data.updatedAt) {
           var upd = new Date(data.updatedAt);
           var dateStr = upd.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-          document.getElementById('ft').innerHTML = 'Last synced: ' + dateStr + ' · <a href="https://codeledger.vkrishna04.me" target="_blank" rel="noreferrer">CodeLedger</a>';
+          document.getElementById('ft').innerHTML = 'Last synced: ' + dateStr + ' · <a href="https://codeledger.vkrishna04.me" target="_blank" rel="noreferrer">CodeLedger</a>' + (REPO_OWNER === 'VKrishna04' ? ' · <a href="https://vkrishna04.me" target="_blank">vkrishna04.me</a>' : '') + '';
         }
 
         // All-problems table
