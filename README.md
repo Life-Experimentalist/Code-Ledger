@@ -365,3 +365,5 @@ _Fork it. Self-host it. Own your data._
 ---
 
 Built by [Krishna GSVV](https://vkrishna04.me). Project page: [vkrishna04.me/projects/code-ledger](https://vkrishna04.me/projects/code-ledger).
+
+More projects: https://vkrishna04.me/projects
