@@ -17,6 +17,8 @@ import { GFGHandler as GeeksForGeeksHandler } from "./platforms/geeksforgeeks/in
 import { CodeforcesHandler } from "./platforms/codeforces/index.js";
 import { NeetCodeHandler } from "./platforms/neetcode/index.js";
 import { TakeUForwardHandler } from "./platforms/takeuforward/index.js";
+import { AtCoderHandler } from "./platforms/atcoder/index.js";
+import { CSESHandler } from "./platforms/cses/index.js";
 
 // Git Providers
 import { GitHubHandler } from "./git/github/index.js";
@@ -38,6 +40,8 @@ export function initializeHandlers() {
     new CodeforcesHandler(),
     new NeetCodeHandler(),
     new TakeUForwardHandler(),
+    new AtCoderHandler(),
+    new CSESHandler(),
   ];
   platforms.forEach((h) => {
     registry.registerPlatform(h.id, h);

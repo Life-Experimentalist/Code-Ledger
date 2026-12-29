@@ -64,6 +64,16 @@ async function loadHandler() {
       const tufHandler = new TakeUForwardHandler();
       await tufHandler.init();
       dbg.log(`loadHandler(): ✓ TakeUForwardHandler initialized`);
+    } else if (isHost("atcoder.jp", hostname)) {
+      const url = chrome.runtime.getURL("handlers/platforms/atcoder/index.js");
+      const { AtCoderHandler } = await import(url);
+      await new AtCoderHandler().init();
+      dbg.log(`loadHandler(): ✓ AtCoderHandler initialized`);
+    } else if (isHost("cses.fi", hostname)) {
+      const url = chrome.runtime.getURL("handlers/platforms/cses/index.js");
+      const { CSESHandler } = await import(url);
+      await new CSESHandler().init();
+      dbg.log(`loadHandler(): ✓ CSESHandler initialized`);
     } else {
       dbg.log(`loadHandler(): hostname not recognized (${hostname}) — CodeLedger not applicable`);
     }

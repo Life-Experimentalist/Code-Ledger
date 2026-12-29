@@ -8,6 +8,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **AtCoder** (beta): accepted submissions are committed from the submission detail page,
+  or from the "my submissions" list when a row turns AC. Rows already AC when the list
+  loads are never replayed. Problems are keyed by task id (`abc300_a`).
+- **CSES** (beta): accepted results on `/problemset/result/{id}` are committed once judging
+  is final and the submission is recent.
+- `src/core/lang-resolver.js`: language label to extension for sites that print a display
+  string rather than a judge id.
+
 ### Fixed
 
 - The GitHub Pages dashboard is now published with an empty `.nojekyll` at the repository
