@@ -31,6 +31,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Advanced settings rebuilt into Sync, Fix my library, Privacy, Developer (hidden behind "Show developer tools") and Danger zone. Every item has a plain name, one line and one control. "Push to Repository" and "Force Commit Now" were the same operation and are now one "Push settings to GitHub"; "Metadata Refresh" and tag clean-up are one "Fix tags and details" that tidies offline first (new `core/metadata-tidy.js`) and then queues the background fetch; the AI audit row is greyed out, with the reason, when no AI provider is on. New "Commit my solves now". Pull, Clear cache, Rebuild and Factory reset now ask first, and Rebuild and Factory reset make you type a word.
+- "Complete setup" in the library now stays until every checklist step is done or skipped, instead of vanishing when a repo is linked. A linked repo that already holds solves marks "Import past solutions" and "Solve a problem" as done (`core/setup-state.js`).
 - AI review, chat, roadmap, metadata audit, solution merge and banner design all run through the shared AI pipeline instead of five hand-built provider chains. `BaseAIHandler.chat()` now sends `system` messages as instructions rather than as "Assistant:" turns, and the chat path's unreachable error branch is gone.
 
 - Re-solving a problem you already solved now counts: the earlier solve is kept in `solveHistory` instead of being overwritten, and a re-solve day keeps the streak alive even inside the 3-day points cooldown (it earns no extra points there).

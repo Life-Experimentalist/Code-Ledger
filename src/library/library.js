@@ -38,6 +38,7 @@ import { BrokenImportsModal } from "./components/BrokenImportsModal.js";
 import { markSettingsPendingCommit } from "/core/settings-auto-commit.js";
 import { pendingCommitStatus, formatRetryEta } from "/core/pending-commits.js";
 import { openOrFocusTab } from "/lib/browser-compat.js";
+import { evaluateSetup, SKIPPED_KEY } from "/core/setup-state.js";
 import { ErrorBoundary } from "../ui/components/ErrorBoundary.js";
 
 const WELCOME_URL =
@@ -282,7 +283,7 @@ function LibraryApp() {
             const hasRepo = !!(s?.github_repo || s?.gitRepo);
             if (!oauthToken) {
               // Never authenticated — show first-time setup prompt.
-              if (mounted) setSetupIncomplete(true);
+              // setup state is computed by the effect below
               return;
             }
             // Inject into local settings state so the Git panel "Connected" indicator works.
@@ -310,10 +311,8 @@ function LibraryApp() {
               if (!mounted) return;
               if (u?.login) setGitUser(u.login);
               if (u?.avatar_url && !s?.github_avatar) setGitAvatar(u.avatar_url);
-              setSetupIncomplete(!hasRepo);
             } catch (_) {
               // Network failure — don't clear the token, don't show expired banner.
-              if (mounted) setSetupIncomplete(!hasRepo);
             }
           });
         })
@@ -440,7 +439,6 @@ function LibraryApp() {
       setGitAvatar(user.avatar_url || null);
       setSettings(updatedSettings);
       setTokenExpired(false);
-      setSetupIncomplete(false);
       dbg.log(`processOAuthToken(): ✓ complete — user=${user.login}, showOnboarding=${!hasRepo}`);
     } catch (e) {
       rawError("[CodeLedger:LibraryApp] processOAuthToken(): FATAL —", e?.message || e);
@@ -547,7 +545,7 @@ function LibraryApp() {
       // is still an incomplete setup.
       if (hasRepo) {
         Storage.getAuthToken("github")
-          .then((t) => t && setSetupIncomplete(false))
+          .then(() => {})
           .catch(() => {});
       }
     };
@@ -785,6 +783,37 @@ function LibraryApp() {
     ...(isGamificationActive(settings) ? [{ id: "party", label: "Party", icon: "🎉" }] : []),
     { id: "settings", label: "Settings", icon: "⚙️" },
   ];
+
+  // "Complete setup" stays until every checklist step is done or skipped, not
+  // merely until a repo is linked. Skipping happens on the welcome tab, which is
+  // another page, so its localStorage write is picked up through the storage event.
+  const [setupTick, setSetupTick] = useState(0);
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (!e || e.key === SKIPPED_KEY || e.key === null) setSetupTick((t) => t + 1);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  useEffect(() => {
+    if (loading) return undefined;
+    let live = true;
+    evaluateSetup(settings, problems)
+      .then((r) => live && setSetupIncomplete(r.outstanding))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [
+    loading,
+    settings?.github_repo,
+    settings?.gitRepo,
+    settings?.github_owner,
+    settings?.github_token,
+    problems.length,
+    setupTick,
+    gitUser,
+  ]);
 
   const handleSettingsChange = async (key, value) => {
     // Only the keys this change actually touches are written. `settings` here
@@ -1230,8 +1259,9 @@ function LibraryApp() {
                     <div class="flex items-center gap-2 min-w-0">
                       <span class="text-amber-400 shrink-0">⚠</span>
                       <p class="text-xs text-amber-300">
-                        Setup incomplete — connect GitHub and link a repo to start auto-committing
-                        solutions.
+                        ${settings?.github_repo || settings?.gitRepo
+                          ? "Your repo is linked. A few setup steps are still open, skip any you do not need."
+                          : "Setup incomplete — connect GitHub and link a repo to start auto-committing solutions."}
                       </p>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">
