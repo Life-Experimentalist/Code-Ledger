@@ -87,8 +87,10 @@ export function BannerDesigner({ settings, onSettingsChange }) {
         setNote(r?.error || chrome.runtime.lastError?.message || "The AI could not design one.");
         return;
       }
-      set({ ...sanitizeBannerSpec(r.spec), enabled: true });
-      setNote(`Applied a design from ${r.providerId || "your AI provider"}. Tweak it below.`);
+      set({ ...sanitizeBannerSpec(r.spec), enabled: spec.enabled });
+      setNote(
+        `Applied a design from ${r.providerId || "your AI provider"}. Tweak it, then switch banners on.`,
+      );
     });
   };
 

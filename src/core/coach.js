@@ -79,7 +79,15 @@ export function coachBriefing(problems, opts = {}) {
   const limit = opts.limit ?? 5;
   const list = (problems || []).filter((p) => p && (p.titleSlug || p.title));
 
-  const items = list
+  // One entry per problem: the same problem on two platforms is one thing to relearn.
+  const seen = new Set();
+  const unique = list.filter((p) => {
+    const k = p.canonicalId || p.canonical?.id || `${p.platform}:${p.titleSlug || p.title}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const items = unique
     .map((p) => {
       const stamps = stampsOf(p);
       if (!stamps.length) return null;
@@ -107,7 +115,7 @@ export function coachBriefing(problems, opts = {}) {
     .filter((i) => i.overdueDays >= 0)
     .sort((a, b) =>
       warmUp
-        ? rank[a.difficulty] - rank[b.difficulty] || b.overdueDays - a.overdueDays
+        ? (rank[a.difficulty] ?? 1) - (rank[b.difficulty] ?? 1) || b.overdueDays - a.overdueDays
         : b.overdueDays - a.overdueDays,
     );
 

@@ -1243,7 +1243,13 @@ async function handleSolved(data) {
   // (Storage.saveProblem folds the old timestamp into solveHistory) and the
   // on-page card says so.
   const priorRecord = data.skipCommit ? null : await Storage.getProblem(data.id).catch(() => null);
-  const isRecall = !!priorRecord && Number(priorRecord.timestamp) !== Number(data.timestamp);
+  const isRecall =
+    !!priorRecord &&
+    Number.isFinite(Number(priorRecord.timestamp)) &&
+    Number.isFinite(Number(data.timestamp)) &&
+    Number(priorRecord.timestamp) !== Number(data.timestamp) &&
+    new Date(Number(priorRecord.timestamp)).toDateString() !==
+      new Date(Number(data.timestamp)).toDateString();
   await Storage.saveProblem(data);
   if (!data.skipCommit) {
     _announceSolve(data, isRecall).catch((e) => dbg.warn(`announceSolve failed: ${e?.message}`));
@@ -1333,13 +1339,14 @@ async function handleSolved(data) {
       let updatedData = applyInferredMetadata(data, inferredMetadata);
       await Storage.saveProblem(updatedData);
       dbg.log(`handleSolved(): ✓ AI review success via ${providerId} (${modelId})`);
-      _notifySolveTabs(data.platform, {
-        type: "CODELEDGER_REVIEW_READY",
-        titleSlug: data.titleSlug,
-        review,
-        provider: providerId,
-        next: await _coachNextLine().catch(() => ""),
-      });
+      if (providerId !== "demo")
+        _notifySolveTabs(data.platform, {
+          type: "CODELEDGER_REVIEW_READY",
+          titleSlug: data.titleSlug,
+          review,
+          provider: providerId,
+          next: await _coachNextLine().catch(() => ""),
+        });
     } catch (err) {
       dbg.warn(`handleSolved(): AI review failed (non-blocking):`, err?.message || err);
       _notifySolveTabs(data.platform, {

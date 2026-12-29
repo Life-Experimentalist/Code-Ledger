@@ -47,7 +47,8 @@ export const EMBED_SCRIPT = `/* CodeLedger portfolio card. Generated; edits are 
           var head = el("div", "display:flex;justify-content:space-between;align-items:baseline");
           head.appendChild(el("b", "font-size:16px", (s.owner || "") + " on DSA"));
           var link = el("a", "color:" + accent + ";font-size:12px;text-decoration:none", "ledger ↗");
-          link.href = s.site || s.repository || base;
+          var dest = s.site || s.repository || base;
+          link.href = /^https?:\\/\\//.test(dest) ? dest : base;
           link.target = "_blank"; link.rel = "noopener";
           head.appendChild(link);
           box.appendChild(head);

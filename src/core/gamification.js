@@ -221,17 +221,24 @@ export function scoreEvents(problems, config = DEFAULT_CONFIG) {
     stamps.sort((a, b) => a - b);
 
     let lastScored = -Infinity;
+    let prevDay = null;
     stamps.forEach((ts, i) => {
       const recall = i > 0;
-      // A re-solve inside the cooldown earns no points (that blocks farming),
-      // but it is still work done on that day: it stays in the event list so
-      // the heatmap, the recall count and the streak see it.
+      // A re-solve inside the cooldown earns no points (that blocks farming).
+      // On a different calendar day it is still practice and is kept as an
+      // event so the streak and heatmap see it; a second submission on the same
+      // day as the previous one is just a resubmit and is dropped.
+      const day = dayKey(ts, cfg.utcOffsetMinutes);
       const cooled = recall && ts - lastScored < RECALL_COOLDOWN_DAYS * MS_PER_DAY;
+      if (cooled && day === prevDay) return;
+      const practice = cooled;
       if (!cooled) lastScored = ts;
+      prevDay = day;
       events.push({
-        day: dayKey(ts, cfg.utcOffsetMinutes),
+        day,
         points: cooled ? 0 : pointsFor(difficulty, { recall }),
         cooled,
+        practice,
         difficulty,
         recall,
         id,
@@ -267,7 +274,8 @@ export function buildDailyPoints(problems, config = DEFAULT_CONFIG) {
       days.set(e.day, d);
     }
     d.points += e.points;
-    if (e.recall) d.recalls += 1;
+    if (e.practice) d.practice = (d.practice || 0) + 1;
+    else if (e.recall) d.recalls += 1;
     else d.solves += 1;
     d.byDifficulty[e.difficulty] = (d.byDifficulty[e.difficulty] || 0) + 1;
   }
@@ -428,7 +436,10 @@ export function computeStreak(days, config, vacations, todayKey, floorDay) {
     const bucket = days.get(key);
     // Re-solving something you already solved is practice, and practice keeps
     // the streak alive even though a recall is worth few points.
-    const points = bucket?.recalls > 0 ? Math.max(bucket.points, target) : bucket?.points || 0;
+    const points =
+      bucket?.recalls > 0 || bucket?.practice > 0
+        ? Math.max(bucket.points, target)
+        : bucket?.points || 0;
     const vacation = isVacationDay(key, vacations);
     let status;
 
@@ -446,7 +457,8 @@ export function computeStreak(days, config, vacations, todayKey, floorDay) {
       status = points > 0 ? "partial" : "pending";
     } else {
       const next = days.get(addDays(key, 1));
-      const nextPoints = next?.recalls > 0 ? Math.max(next.points, target) : next?.points || 0;
+      const nextPoints =
+        next?.recalls > 0 || next?.practice > 0 ? Math.max(next.points, target) : next?.points || 0;
       if (nextPoints >= penaltyCost) {
         current += 1;
         status = "restored";
@@ -700,7 +712,7 @@ export function computeSnapshot(problems, options = {}) {
   const byDifficulty = {};
   for (const e of events) {
     totalPoints += e.points;
-    if (e.recall) totalRecalls += 1;
+    if (e.recall && !e.practice) totalRecalls += 1;
     else byDifficulty[e.difficulty] = (byDifficulty[e.difficulty] || 0) + 1;
   }
 

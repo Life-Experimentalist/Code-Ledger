@@ -174,6 +174,12 @@ const ensure = () => (ui && ui.host.isConnected ? ui : (ui = build()));
 
 function onMessage(msg) {
   if (!msg || typeof msg.type !== "string") return;
+  // The service worker broadcasts to every tab on the site; only the tab that
+  // is showing this problem should react.
+  if (msg.type.startsWith("CODELEDGER_") && msg.titleSlug) {
+    const here = decodeURIComponent(location.pathname + location.search).toLowerCase();
+    if (!here.includes(String(msg.titleSlug).toLowerCase())) return;
+  }
   if (msg.type === "CODELEDGER_SOLVE_SAVED") {
     const u = ensure();
     u.card.classList.remove("min");
