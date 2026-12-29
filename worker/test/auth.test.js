@@ -66,7 +66,7 @@ describe("OAuth authorize redirect", () => {
   test("defaults to least-privilege public_repo scope", async () => {
     const { location } = await issuedState();
     const scope = new URL(location).searchParams.get("scope");
-    assert.equal(scope, "public_repo,workflow");
+    assert.equal(scope, "public_repo,workflow,read:org");
   });
 
   test("honours an allowlisted wider scope", async () => {
@@ -76,7 +76,12 @@ describe("OAuth authorize redirect", () => {
 
   test("rejects an arbitrary scope, falling back to the default", async () => {
     const { location } = await issuedState("?scope=admin:org,delete_repo");
-    assert.equal(new URL(location).searchParams.get("scope"), "public_repo,workflow");
+    assert.equal(new URL(location).searchParams.get("scope"), "public_repo,workflow,read:org");
+  });
+
+  test("honours the org-aware private scope", async () => {
+    const { location } = await issuedState("?scope=repo,workflow,read:org");
+    assert.equal(new URL(location).searchParams.get("scope"), "repo,workflow,read:org");
   });
 
   test("fails closed when SESSION_SECRET is unset", async () => {

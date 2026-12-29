@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `GET /api/auth/github/client` returns the OAuth client ID (public) for the org-access deep link.
 - **AtCoder** (beta): accepted submissions are committed from the submission detail page,
   or from the "my submissions" list when a row turns AC. Rows already AC when the list
   loads are never replayed. Problems are keyed by task id (`abc300_a`).
@@ -20,6 +21,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The repository picker's Owner dropdown now lists organizations. It needed the `read:org` scope
+  (now part of the default and private scopes) and also falls back to the owners of the
+  organization repositories the token can see. A "Don't see your organization?" helper links to
+  the OAuth app's page in GitHub settings, where organization access is granted, and re-reads the
+  list on return. Existing sign-ins show a "Grant organization access" button to upgrade.
+- "Link Existing Repository" detects CodeLedger repositories (the `codeledger` topic, or a root
+  `index.json` of CodeLedger's shape), lists them first and preselects one. The Git settings
+  auto-detect looked for the `code-ledger` topic while the wizard sets `codeledger`, so it never
+  matched a repo CodeLedger created.
+- Reloading the library no longer re-opens "Repository Connected": the one-shot `?openSetup=true`
+  is honoured once per tab session and skipped when a repository is already linked. The URL
+  `?tab=` was also being overwritten with `solutions` on first render.
 - GitHub repo selection: a repository created with GitHub's own "Add a README" box is no longer
   rejected as "not empty" when linked; archived and read-only repositories are filtered from the
   picker and refused with a clear message instead of failing at the first commit; and an account

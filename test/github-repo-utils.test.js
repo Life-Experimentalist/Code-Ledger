@@ -39,3 +39,64 @@ describe("repo selection helpers", () => {
     assert.equal(isWritableRepo(null), false);
   });
 });
+
+import {
+  orgsFromRepos,
+  mergeOrgs,
+  hasLedgerTopic,
+  looksLikeLedgerIndex,
+  rankRepos,
+} from "../src/handlers/git/github/repo-utils.js";
+import { canReadOrgs, parseScopes } from "../src/handlers/git/github/permissions.js";
+
+describe("org discovery and ledger detection", () => {
+  test("orgs are read off repository owners, deduplicated, users excluded", () => {
+    const repos = [
+      { owner: { login: "me", type: "User" } },
+      { owner: { login: "Acme", type: "Organization" } },
+      { owner: { login: "acme", type: "Organization" } },
+      { owner: { login: "Beta", type: "Organization" } },
+    ];
+    assert.deepEqual(orgsFromRepos(repos), [{ login: "Acme" }, { login: "Beta" }]);
+    assert.deepEqual(orgsFromRepos(null), []);
+  });
+
+  test("mergeOrgs unions by login case-insensitively", () => {
+    const out = mergeOrgs([{ login: "Acme", id: 1 }], [{ login: "acme" }, { login: "Zed" }]);
+    assert.deepEqual(
+      out.map((o) => o.login),
+      ["Acme", "Zed"],
+    );
+    assert.equal(out[0].id, 1); // first source wins
+  });
+
+  test("ledger topic: both spellings, nothing else", () => {
+    assert.equal(hasLedgerTopic({ topics: ["dsa", "codeledger"] }), true);
+    assert.equal(hasLedgerTopic({ topics: ["code-ledger"] }), true);
+    assert.equal(hasLedgerTopic({ topics: ["ledger"] }), false);
+    assert.equal(hasLedgerTopic({}), false);
+  });
+
+  test("index.json shape check", () => {
+    assert.equal(looksLikeLedgerIndex({ version: 1, owner: "a", repo: "b" }), true);
+    assert.equal(looksLikeLedgerIndex({ version: 1, problems: [] }), true);
+    assert.equal(looksLikeLedgerIndex({ version: "1.0.0", name: "some-app" }), false);
+    assert.equal(looksLikeLedgerIndex([]), false);
+    assert.equal(looksLikeLedgerIndex(null), false);
+  });
+
+  test("detected repos sort first, the rest keep their order", () => {
+    const repos = [{ name: "a" }, { name: "B" }, { name: "c" }];
+    assert.deepEqual(
+      rankRepos(repos, new Set(["b"])).map((r) => r.name),
+      ["B", "a", "c"],
+    );
+  });
+
+  test("read:org detection", () => {
+    assert.equal(canReadOrgs(parseScopes("public_repo,workflow")), false);
+    assert.equal(canReadOrgs(parseScopes("public_repo,workflow,read:org")), true);
+    assert.equal(canReadOrgs(parseScopes("user")), true);
+    assert.equal(canReadOrgs(null), true);
+  });
+});

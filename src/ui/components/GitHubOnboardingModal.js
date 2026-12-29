@@ -4,7 +4,16 @@
  */
 
 import { h } from "../../vendor/preact-bundle.js";
-import { sameLogin, isStarterOnly, isWritableRepo } from "../../handlers/git/github/repo-utils.js";
+import {
+  sameLogin,
+  isStarterOnly,
+  isWritableRepo,
+  orgsFromRepos,
+  mergeOrgs,
+  hasLedgerTopic,
+  looksLikeLedgerIndex,
+  rankRepos,
+} from "../../handlers/git/github/repo-utils.js";
 import { useState, useEffect, useRef } from "../../vendor/preact-bundle.js";
 import { htm } from "../../vendor/preact-bundle.js";
 import { Storage } from "../../core/storage.js";
@@ -17,9 +26,11 @@ import { importFromRepo, applyImport } from "../../background/sync-engine.js";
 import {
   fetchAccountContext,
   canCreatePrivateRepo,
+  canReadOrgs,
   canPagesServePrivateRepo,
   describeGitHubError,
   PRIVATE_SCOPE,
+  PUBLIC_SCOPE,
 } from "../../handlers/git/github/permissions.js";
 import { ConflictResolutionModal } from "../../library/components/ConflictResolutionModal.js";
 
@@ -71,6 +82,81 @@ function privateNote(allowed, plan, pagesWork) {
     );
   }
   return "Only you can see this repository. GitHub Pages needs a paid plan to serve a private repo.";
+}
+
+/** One authenticated GET. Never throws: callers decide what a failure means. */
+async function ghGet(token, path) {
+  try {
+    const res = await fetch(path.startsWith("http") ? path : `https://api.github.com${path}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github.v3+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+    });
+    const json = await res.json().catch(() => null);
+    return { ok: res.ok, status: res.status, json };
+  } catch (e) {
+    return { ok: false, status: 0, json: null };
+  }
+}
+
+/**
+ * Every organisation the token can see: the membership list plus the owners of
+ * org repositories. The second source matters because `GET /user/orgs` is
+ * empty without `read:org`, and because an org that restricts OAuth apps hides
+ * its repos from the token entirely — in which case neither source can show it
+ * and the user has to grant access on GitHub (see the picker's help text).
+ */
+async function fetchOrgs(token) {
+  const lists = [];
+  const member = await ghGet(token, "/user/orgs?per_page=100");
+  if (member.ok && Array.isArray(member.json)) lists.push(member.json);
+  const repos = [];
+  for (let page = 1; page <= 3; page++) {
+    const r = await ghGet(
+      token,
+      `/user/repos?per_page=100&page=${page}&sort=updated&affiliation=owner,collaborator,organization_member`,
+    );
+    if (!r.ok || !Array.isArray(r.json)) break;
+    repos.push(...r.json);
+    if (r.json.length < 100) break;
+  }
+  lists.push(orgsFromRepos(repos));
+  return mergeOrgs(...lists);
+}
+
+/**
+ * Which of these repositories are CodeLedger ledgers? Topic first (free, it is
+ * on the listing), then the root index.json for the most recently updated
+ * rest — a repo created before topics were set, or linked from another
+ * device, has the file but not the topic.
+ *
+ * @returns {Promise<Set<string>>} lowercase repo names
+ */
+async function detectLedgers(token, owner, repos, limit = 12) {
+  const found = new Set();
+  const rest = [];
+  for (const r of repos) {
+    if (hasLedgerTopic(r)) found.add(r.name.toLowerCase());
+    else if (!r.fork) rest.push(r);
+  }
+  const probes = rest.slice(0, limit);
+  for (let i = 0; i < probes.length; i += 4) {
+    await Promise.all(
+      probes.slice(i, i + 4).map(async (r) => {
+        const res = await ghGet(token, `/repos/${owner}/${r.name}/contents/index.json`);
+        if (!res.ok || typeof res.json?.content !== "string") return;
+        try {
+          const text = atob(res.json.content.replace(/\s/g, ""));
+          if (looksLikeLedgerIndex(JSON.parse(text))) found.add(r.name.toLowerCase());
+        } catch {
+          /* not JSON, not ours */
+        }
+      }),
+    );
+  }
+  return found;
 }
 
 /**
@@ -157,27 +243,44 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
 
   const [tokenExpired, setTokenExpired] = useState(false);
 
-  // Load orgs when the modal opens (so the dropdown is ready)
+  // Load orgs when the modal opens, and again whenever `orgsTick` is bumped:
+  // by the Refresh button and by the window regaining focus after the user
+  // visited GitHub to grant an organisation access.
+  const [orgsTick, setOrgsTick] = useState(0);
+  const [orgClientId, setOrgClientId] = useState("");
+  const [detected, setDetected] = useState(() => new Set());
+  const detectSeq = useRef(0);
+
   useEffect(() => {
     if (!isOpen || !token) return;
+    let cancelled = false;
     setTokenExpired(false);
     setOrgsLoading(true);
-    fetch("https://api.github.com/user/orgs?per_page=100", {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github.v3+json",
-      },
-    })
-      .then((r) => {
-        // 401 here means the GitHub App token lacks read:org scope — not a token expiry.
-        // Silently fall back to personal-account-only mode.
-        if (!r.ok) return [];
-        return r.json();
-      })
-      .then((data) => setOrgs(Array.isArray(data) ? data : []))
-      .catch(() => setOrgs([]))
-      .finally(() => setOrgsLoading(false));
-  }, [isOpen, token]);
+    fetchOrgs(token)
+      .then((list) => !cancelled && setOrgs(list))
+      .catch(() => !cancelled && setOrgs([]))
+      .finally(() => !cancelled && setOrgsLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, token, orgsTick]);
+
+  // Re-read the orgs when the user comes back from GitHub's settings tab.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onFocus = () => setOrgsTick((n) => n + 1);
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [isOpen]);
+
+  // The OAuth App's client ID, for the deep link to its access page.
+  useEffect(() => {
+    if (!isOpen || orgClientId) return;
+    fetch(`${CONSTANTS.URLS.AUTH_WORKER}/auth/github/client`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => j?.client_id && setOrgClientId(j.client_id))
+      .catch(() => {});
+  }, [isOpen, orgClientId]);
 
   // Read the token's granted scopes so the private-repo option is only offered
   // when it can actually succeed. Without this the user picks "private", and
@@ -231,6 +334,29 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
     const url = `${CONSTANTS.URLS.AUTH_WORKER}/auth/github?scope=${encodeURIComponent(PRIVATE_SCOPE)}`;
     window.open(url, "codeledger-oauth", "width=600,height=760");
   };
+
+  const orgScopeMissing = !canReadOrgs(scopes);
+
+  /**
+   * Re-run sign-in with read:org. GitHub shows its consent screen again
+   * because the requested scope is wider than the one already granted. Keeps
+   * `repo` if the token already has it, so this never narrows access.
+   */
+  const grantOrgScope = () => {
+    const scope = scopes?.has("repo") ? PRIVATE_SCOPE : PUBLIC_SCOPE;
+    const url = `${CONSTANTS.URLS.AUTH_WORKER}/auth/github?scope=${encodeURIComponent(scope)}`;
+    window.open(url, "codeledger-oauth", "width=600,height=760");
+  };
+
+  /**
+   * GitHub shows its consent screen only the first time an app is authorized,
+   * so an organisation that restricts OAuth apps never gets a prompt on later
+   * sign-ins. The app's own page in the user's settings is where "Grant" /
+   * "Request" lives for each organisation.
+   */
+  const orgAccessUrl = orgClientId
+    ? `https://github.com/settings/connections/applications/${encodeURIComponent(orgClientId)}`
+    : "https://github.com/settings/applications";
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -368,6 +494,20 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
       const usable = repos.filter(isWritableRepo);
       setUserRepos(usable);
       if (usable.length > 0) setSelectedRepo(usable[0].name);
+
+      // Find the CodeLedger ledgers among them, without holding up the list.
+      // A newer request (owner switched) invalidates this one.
+      const seq = ++detectSeq.current;
+      setDetected(new Set());
+      detectLedgers(token, effectiveOwner, usable)
+        .then((names) => {
+          if (seq !== detectSeq.current || names.size === 0) return;
+          setDetected(names);
+          const ranked = rankRepos(usable, names);
+          setUserRepos(ranked);
+          setSelectedRepo(ranked[0].name);
+        })
+        .catch(() => {});
     } catch (e) {
       if (e.status === 401) {
         setTokenExpired(true);
@@ -629,6 +769,39 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
       ${orgsLoading
         ? html`<p class="text-[10px] text-slate-600 mt-1">Loading organizations…</p>`
         : ""}
+      <div class="mt-2 text-[11px] text-slate-500 leading-relaxed">
+        ${orgScopeMissing
+          ? html`<p class="text-amber-300/90 mb-1">
+              Organizations aren't visible yet — CodeLedger needs permission to read your
+              memberships.
+              <button
+                type="button"
+                onClick=${grantOrgScope}
+                class="underline text-cyan-400 hover:text-cyan-300"
+              >
+                Grant organization access
+              </button>
+            </p>`
+          : ""}
+        <p>
+          Don't see your organization?
+          <a
+            href=${orgAccessUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="underline text-cyan-400 hover:text-cyan-300"
+            >Grant or request access on GitHub</a
+          >
+          (look for the organization under "Organization access"), then
+          <button
+            type="button"
+            onClick=${() => setOrgsTick((n) => n + 1)}
+            class="underline text-cyan-400 hover:text-cyan-300"
+          >
+            refresh</button
+          >.
+        </p>
+      </div>
     </div>
   `;
 
@@ -986,7 +1159,8 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
                 <div class="space-y-4">
                   <p class="text-xs text-slate-400">
                     Select a repository to connect. It must be empty or already contain CodeLedger's
-                    <code class="text-cyan-400">index.json</code>.
+                    <code class="text-cyan-400">index.json</code>. Existing CodeLedger repositories
+                    are detected and listed first.
                   </p>
 
                   ${ownerDropdown}
@@ -1019,7 +1193,13 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
                                   ${userRepos.map(
                                     (r) => html`
                                       <option value=${r.name} key=${r.name}>
-                                        ${r.name}${r.private ? " 🔒" : ""}
+                                        ${detected.has(r.name.toLowerCase())
+                                          ? "✓ "
+                                          : ""}${r.name}${r.private ? " 🔒" : ""}${detected.has(
+                                          r.name.toLowerCase(),
+                                        )
+                                          ? " — CodeLedger"
+                                          : ""}
                                       </option>
                                     `,
                                   )}

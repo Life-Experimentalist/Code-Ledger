@@ -41,3 +41,69 @@ export function isWritableRepo(repo) {
   if (repo.archived || repo.disabled) return false;
   return repo.permissions?.push !== false;
 }
+
+/**
+ * Organisations the user belongs to, read off a repository list.
+ *
+ * `GET /user/repos?affiliation=organization_member` includes every repo the
+ * token can see in an organisation, so the owners of type Organization are the
+ * user's orgs even when `GET /user/orgs` comes back empty (no `read:org`).
+ *
+ * @param {Array<{owner?: {login?: string, type?: string}}>} repos
+ * @returns {Array<{login: string}>} unique, sorted case-insensitively
+ */
+export function orgsFromRepos(repos) {
+  const seen = new Map();
+  for (const r of repos || []) {
+    const o = r?.owner;
+    if (o?.type === "Organization" && o.login && !seen.has(o.login.toLowerCase())) {
+      seen.set(o.login.toLowerCase(), { login: o.login });
+    }
+  }
+  return [...seen.values()].sort((a, b) =>
+    a.login.localeCompare(b.login, undefined, { sensitivity: "base" }),
+  );
+}
+
+/** Union of two org lists by login, case-insensitive. */
+export function mergeOrgs(...lists) {
+  const seen = new Map();
+  for (const list of lists) {
+    for (const o of list || []) {
+      if (o?.login && !seen.has(o.login.toLowerCase())) seen.set(o.login.toLowerCase(), o);
+    }
+  }
+  return [...seen.values()].sort((a, b) =>
+    a.login.localeCompare(b.login, undefined, { sensitivity: "base" }),
+  );
+}
+
+/** Topic CodeLedger puts on repositories it creates (see DEFAULT_REPO_TOPICS). */
+const LEDGER_TOPICS = ["codeledger", "code-ledger"];
+
+/** True when the repository's topics mark it as a CodeLedger repository. */
+export function hasLedgerTopic(repo) {
+  return Array.isArray(repo?.topics) && repo.topics.some((t) => LEDGER_TOPICS.includes(t));
+}
+
+/**
+ * Does a parsed root `index.json` look like CodeLedger's? The init commit
+ * writes `{ version, owner, repo, createdAt, ... }`; requiring `version` plus
+ * one of the others avoids matching an unrelated project's index.json.
+ */
+export function looksLikeLedgerIndex(json) {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return false;
+  return "version" in json && ("repo" in json || "owner" in json || "problems" in json);
+}
+
+/**
+ * Detected ledgers first (most recently updated first within each group),
+ * everything else after in the order given.
+ *
+ * @param {Array<object>} repos
+ * @param {Set<string>} detectedNames lowercase repo names known to be ledgers
+ */
+export function rankRepos(repos, detectedNames) {
+  const isLedger = (r) => detectedNames.has(String(r.name).toLowerCase());
+  return [...repos].sort((a, b) => Number(isLedger(b)) - Number(isLedger(a)));
+}

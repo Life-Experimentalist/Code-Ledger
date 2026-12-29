@@ -560,7 +560,7 @@ sequenceDiagram
 
     U->>X: Press "Connect GitHub"
     X->>W: window.open GET /api/auth/github?scope=…
-    Note over W: scope is an allow-list —<br/>anything unrecognised becomes<br/>public_repo,workflow
+    Note over W: scope is an allow-list —<br/>anything unrecognised becomes<br/>public_repo,workflow,read:org
     W->>W: issueState() — HMAC, 10-minute TTL
     W-->>G: 302 to /login/oauth/authorize<br/>Set-Cookie state (HttpOnly, Secure, SameSite=Lax)
     U->>G: Authorize

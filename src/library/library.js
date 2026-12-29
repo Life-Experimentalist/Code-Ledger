@@ -344,7 +344,16 @@ function LibraryApp() {
     // from the open one — a second "Set up repository" click from the welcome
     // page just focuses this tab without remounting, so nothing happens at all.
     if (getQueryParam("openSetup") === "true") {
-      setPendingAutoSetup(true);
+      // Once per tab session. The URL is cleaned just below, but a reload can
+      // still replay it (restored history entry, a copied link, the side panel
+      // re-opening its last URL), and "Repository Connected" popping up again
+      // on every refresh reads as the extension having lost its state.
+      let alreadyHandled = false;
+      try {
+        alreadyHandled = sessionStorage.getItem("cl_auto_setup_done") === "1";
+        sessionStorage.setItem("cl_auto_setup_done", "1");
+      } catch (_) {}
+      if (!alreadyHandled) setPendingAutoSetup(true);
       updateQueryParams({ openSetup: null });
     }
   }, []);
@@ -353,11 +362,26 @@ function LibraryApp() {
   useEffect(() => {
     if (!loading && pendingAutoSetup) {
       setPendingAutoSetup(false);
-      handleSetupRepo();
+      // "Set up" has nothing to do for a repo that is already linked. The
+      // explicit "Change repo" button still opens the modal for that.
+      Storage.getSettings()
+        .then((s) => {
+          if (!(s?.github_repo || s?.gitRepo)) handleSetupRepo();
+        })
+        .catch(() => handleSetupRepo());
     }
   }, [loading, pendingAutoSetup]);
 
+  // The mount effect above reads ?tab= and calls setActiveTab, but that update
+  // is not applied until the next render — so on the first run activeTab is
+  // still "solutions" and this effect would write tab=solutions over the URL
+  // it was just told to open. Skip that first run.
+  const urlSyncReady = useRef(false);
   useEffect(() => {
+    if (!urlSyncReady.current) {
+      urlSyncReady.current = true;
+      return;
+    }
     updateQueryParams({
       tab: activeTab,
       q: activeTab === "search" && searchQuery ? searchQuery : null,
@@ -401,9 +425,12 @@ function LibraryApp() {
       const updatedSettings = await Storage.updateSettings(patch);
       dbg.log(`processOAuthToken(): ✓ settings saved`);
 
+      // Always hand the modal the newest token, open or not: after a scope
+      // upgrade (read:org) the old one would otherwise keep being used by a
+      // modal that is already on screen.
+      setOnboardingData({ username: user.login, token });
       if (!hasRepo) {
         dbg.log(`processOAuthToken(): no repo configured — opening onboarding modal`);
-        setOnboardingData({ username: user.login, token });
         setShowGitHubOnboarding(true);
       }
 

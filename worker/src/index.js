@@ -38,8 +38,17 @@ const VERSION = "1.9.1";
  *  public_repo is the default: it can create and push to public repos but
  *  cannot read private ones. Full `repo` is only for users who opt into a
  *  private ledger, and is requested at that moment rather than up front. */
-const ALLOWED_SCOPES = new Set(["public_repo", "public_repo,workflow", "repo", "repo,workflow"]);
-const DEFAULT_SCOPE = "public_repo,workflow";
+const ALLOWED_SCOPES = new Set([
+  "public_repo",
+  "public_repo,workflow",
+  "public_repo,workflow,read:org",
+  "repo",
+  "repo,workflow",
+  "repo,workflow,read:org",
+]);
+// read:org is read-only membership. Without it GET /user/orgs returns nothing,
+// so the repository picker could never offer an organisation as the owner.
+const DEFAULT_SCOPE = "public_repo,workflow,read:org";
 
 // __Host- prefix: the browser refuses this cookie unless it is Secure, has
 // Path=/ and no Domain attribute — so a sibling subdomain of the parent zone
@@ -348,6 +357,19 @@ app.get("/api/auth/:provider", async (c) => {
       Location: url,
       "Set-Cookie": `${STATE_COOKIE}=${encodeURIComponent(state)}; Path=/; Max-Age=600; HttpOnly; Secure; SameSite=Lax`,
     },
+  });
+});
+
+// The OAuth App's public client ID, so the extension can deep-link to the
+// app's page in the user's GitHub settings (where organisation access is
+// granted). A client ID is public by design: it already goes out in every
+// authorize URL.
+app.get("/api/auth/github/client", (c) => {
+  const clientId = env(c, "GH_CLIENT_ID");
+  if (!clientId) return c.json({ error: "GitHub OAuth not configured" }, 503, PUBLIC_CORS);
+  return c.json({ client_id: clientId }, 200, {
+    ...PUBLIC_CORS,
+    "Cache-Control": "public, max-age=3600",
   });
 });
 
