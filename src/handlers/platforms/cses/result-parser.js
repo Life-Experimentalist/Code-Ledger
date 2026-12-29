@@ -10,7 +10,6 @@
  * so `final` lets the caller keep waiting instead of treating it as a fail.
  */
 
-
 function grab(text, label) {
   // Stop at a newline or at the next "Label:", since the text of adjacent
   // elements can run together with no newline between them.
