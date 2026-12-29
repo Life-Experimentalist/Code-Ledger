@@ -9,13 +9,19 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { parseHTML } from "linkedom";
 
-import { detectPage as acPage, PAGE_TYPES as AC } from "../src/handlers/platforms/atcoder/page-detector.js";
+import {
+  detectPage as acPage,
+  PAGE_TYPES as AC,
+} from "../src/handlers/platforms/atcoder/page-detector.js";
 import {
   parseSubmissionDocument,
   parseSubmissionList,
   isFinalStatus,
 } from "../src/handlers/platforms/atcoder/submission-parser.js";
-import { detectPage as csPage, PAGE_TYPES as CS } from "../src/handlers/platforms/cses/page-detector.js";
+import {
+  detectPage as csPage,
+  PAGE_TYPES as CS,
+} from "../src/handlers/platforms/cses/page-detector.js";
 import { parseResultDocument } from "../src/handlers/platforms/cses/result-parser.js";
 import { resolveLanguageLabel } from "../src/core/lang-resolver.js";
 import { LINK_PARSERS } from "../src/background/link-verify.js";
@@ -79,7 +85,13 @@ describe("AtCoder", () => {
         <tr><td><span class="label">AC</span></td><td><a href="/contests/abc300/submissions/8">Detail</a></td></tr>
       </tbody></table>`),
     );
-    assert.deepEqual(rows.map((r) => [r.id, r.status]), [["9", "WJ"], ["8", "AC"]]);
+    assert.deepEqual(
+      rows.map((r) => [r.id, r.status]),
+      [
+        ["9", "WJ"],
+        ["8", "AC"],
+      ],
+    );
     assert.equal(isFinalStatus("WJ"), false);
     assert.equal(isFinalStatus("3/20"), false);
     assert.equal(isFinalStatus("AC"), true);
@@ -129,15 +141,15 @@ describe("shared", () => {
       "C++ 23 (gcc 12.2)": "cpp",
       "C++17": "cpp",
       "Python (CPython 3.11.4)": "py",
-      "PyPy3": "py",
+      PyPy3: "py",
       "Rust (rustc 1.70)": "rs",
-      "Java": "java",
+      Java: "java",
       "Node.js": "js",
       "C (gcc 12.2)": "c",
       "C#": "cs",
-      "Go": "go",
+      Go: "go",
       "": "txt",
-      "Brainfuck": "txt",
+      Brainfuck: "txt",
     };
     for (const [label, ext] of Object.entries(cases)) {
       assert.equal(resolveLanguageLabel(label).ext, ext, label);

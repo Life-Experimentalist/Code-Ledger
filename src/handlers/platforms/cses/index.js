@@ -80,7 +80,10 @@ Be concise. Max 200 words.`;
       const parsed = parseResultDocument(document);
       if (parsed?.final) {
         clearInterval(this._poll);
-        if (parsed.accepted && (!parsed.submittedAt || Date.now() - parsed.submittedAt < FRESH_MS)) {
+        if (
+          parsed.accepted &&
+          (!parsed.submittedAt || Date.now() - parsed.submittedAt < FRESH_MS)
+        ) {
           await this._handleAccepted(page.submissionId, parsed);
         }
       } else if (++polls >= MAX_POLLS) {

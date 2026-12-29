@@ -16,9 +16,7 @@ function grab(text, label) {
   // Stop at a newline or at the next "Label:", since the text of adjacent
   // elements can run together with no newline between them.
   const next = "Task|Sender|Submission time|Language|Status|Result|Time|Memory|Test";
-  const m = text.match(
-    new RegExp(`${label}:\\s*(.+?)(?=\\s*(?:${next}):|\\n|$)`, "i"),
-  );
+  const m = text.match(new RegExp(`${label}:\\s*(.+?)(?=\\s*(?:${next}):|\\n|$)`, "i"));
   return m ? m[1].trim() : "";
 }
 
