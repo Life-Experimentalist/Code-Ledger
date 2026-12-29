@@ -223,11 +223,15 @@ export function scoreEvents(problems, config = DEFAULT_CONFIG) {
     let lastScored = -Infinity;
     stamps.forEach((ts, i) => {
       const recall = i > 0;
-      if (recall && ts - lastScored < RECALL_COOLDOWN_DAYS * MS_PER_DAY) return;
-      lastScored = ts;
+      // A re-solve inside the cooldown earns no points (that blocks farming),
+      // but it is still work done on that day: it stays in the event list so
+      // the heatmap, the recall count and the streak see it.
+      const cooled = recall && ts - lastScored < RECALL_COOLDOWN_DAYS * MS_PER_DAY;
+      if (!cooled) lastScored = ts;
       events.push({
         day: dayKey(ts, cfg.utcOffsetMinutes),
-        points: pointsFor(difficulty, { recall }),
+        points: cooled ? 0 : pointsFor(difficulty, { recall }),
+        cooled,
         difficulty,
         recall,
         id,
@@ -422,7 +426,9 @@ export function computeStreak(days, config, vacations, todayKey, floorDay) {
 
   for (let key = first; key <= last; key = addDays(key, 1)) {
     const bucket = days.get(key);
-    const points = bucket?.points || 0;
+    // Re-solving something you already solved is practice, and practice keeps
+    // the streak alive even though a recall is worth few points.
+    const points = bucket?.recalls > 0 ? Math.max(bucket.points, target) : bucket?.points || 0;
     const vacation = isVacationDay(key, vacations);
     let status;
 
@@ -439,7 +445,8 @@ export function computeStreak(days, config, vacations, todayKey, floorDay) {
       // Today is still in progress. It has not been missed until midnight.
       status = points > 0 ? "partial" : "pending";
     } else {
-      const nextPoints = days.get(addDays(key, 1))?.points || 0;
+      const next = days.get(addDays(key, 1));
+      const nextPoints = next?.recalls > 0 ? Math.max(next.points, target) : next?.points || 0;
       if (nextPoints >= penaltyCost) {
         current += 1;
         status = "restored";
@@ -458,7 +465,7 @@ export function computeStreak(days, config, vacations, todayKey, floorDay) {
       }
     }
 
-    timeline.push({ day: key, points, status, vacation });
+    timeline.push({ day: key, points: bucket?.points || 0, status, vacation });
   }
 
   longest = Math.max(longest, current);

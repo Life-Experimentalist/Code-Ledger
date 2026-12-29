@@ -219,10 +219,14 @@ export const CONSTANTS = Object.freeze({
       blurb: "OpenRouter provider",
       endpoint: "https://openrouter.ai/api/v1",
       modelsEndpoint: "https://openrouter.ai/api/v1/models",
-      defaultModel: "meta-llama/llama-3.1-8b-instruct:free",
+      // `openrouter/free` is OpenRouter's own router: it picks a currently
+      // available free model per request, so the default cannot go stale the way
+      // a pinned model id does.
+      defaultModel: "openrouter/free",
       supportsLiveFetch: true,
       keyRequired: true,
-      freeTier: "offers models with a `:free` suffix at no cost",
+      freeTier:
+        "models ending in `:free` cost nothing, capped at 20 requests a minute and 50 a day (1000 a day once you have bought 10 credits)",
       auth: { header: "Authorization", prefix: "Bearer " },
       headers: {
         "HTTP-Referer": "https://codeledger.vkrishna04.me",

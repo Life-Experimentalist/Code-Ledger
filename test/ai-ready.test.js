@@ -107,6 +107,9 @@ describe("AI-ready files", () => {
     const paths = items.map((i) => i.path).sort();
     assert.deepEqual(paths, [
       "AGENTS.md",
+      "embed/README.md",
+      "embed/codeledger-embed.js",
+      "embed/example.html",
       "llms-full.txt",
       "llms.txt",
       "problems.json",
@@ -131,5 +134,23 @@ describe("AI-ready files", () => {
     assert.match(html, /href="problems\.json"/);
     assert.ok(!html.includes("<script>alert(1)</script>"));
     assert.match(html, /&lt;script&gt;alert\(1\)/);
+  });
+});
+
+describe("portfolio embed", () => {
+  test("embed files are emitted and the script is syntactically valid", async () => {
+    const files = buildAIReadyFiles(INDEX, {
+      owner: "me",
+      repo: "dsa",
+      pagesUrl: "https://dsa.example.com",
+    });
+    const paths = files.map((f) => f.path);
+    assert.ok(paths.includes("embed/codeledger-embed.js"));
+    assert.ok(paths.includes("embed/README.md"));
+    const script = files.find((f) => f.path === "embed/codeledger-embed.js").content;
+    new Function(script); // throws on a syntax error
+    assert.ok(!script.includes("innerHTML"), "the widget never uses innerHTML");
+    const readme = files.find((f) => f.path === "embed/README.md").content;
+    assert.ok(readme.includes("https://dsa.example.com/embed/codeledger-embed.js"));
   });
 });

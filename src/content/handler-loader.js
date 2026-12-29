@@ -28,6 +28,7 @@ async function loadHandler() {
   await initLogging();
   dbg.log(`loadHandler(): detected hostname=${hostname}`);
 
+  let recognized = true;
   try {
     if (isHost("leetcode.com", hostname)) {
       dbg.log(`loadHandler(): platform detected = LeetCode`);
@@ -75,7 +76,15 @@ async function loadHandler() {
       await new CSESHandler().init();
       dbg.log(`loadHandler(): ✓ CSESHandler initialized`);
     } else {
+      recognized = false;
       dbg.log(`loadHandler(): hostname not recognized (${hostname}) — CodeLedger not applicable`);
+    }
+    if (recognized) {
+      // The on-page "saved + AI review" card. A failure here must never take the
+      // solve capture down with it, so it has its own catch.
+      import(chrome.runtime.getURL("ui/solve-review-card.js"))
+        .then((m) => m.initSolveReviewCard())
+        .catch((e) => dbg.warn(`solve-review-card failed to load: ${e?.message || e}`));
     }
   } catch (err) {
     // A failed handler means solves silently stop being captured — that must

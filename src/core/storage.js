@@ -420,6 +420,23 @@ export const Storage = {
           methods: problem.methods !== undefined ? problem.methods : existing.methods || [],
           manuallyEdited: problem.manuallyEdited ?? existing.manuallyEdited ?? false,
         };
+        // Solving the same problem again must not erase the earlier solve:
+        // `timestamp` moves to the newest one and every earlier moment is kept
+        // in `solveHistory`, which the streak, heatmap and recall scoring read.
+        const stamps = new Set();
+        for (const t of [
+          existing.timestamp,
+          problem.timestamp,
+          ...(existing.solveHistory || []).map((h) => h?.timestamp ?? h),
+          ...(problem.solveHistory || []).map((h) => h?.timestamp ?? h),
+        ]) {
+          if (Number.isFinite(Number(t)) && Number(t) > 0) stamps.add(Number(t));
+        }
+        const sorted = [...stamps].sort((a, b) => a - b);
+        if (sorted.length > 1) {
+          mergedProblem.timestamp = sorted[sorted.length - 1];
+          mergedProblem.solveHistory = sorted.slice(0, -1);
+        }
       }
     } catch (e) {
       dbg.warn(`saveProblem(): merge failed (non-blocking) for ${problemId}:`, e?.message);

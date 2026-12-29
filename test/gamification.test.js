@@ -163,7 +163,17 @@ describe("scoreEvents", () => {
       ],
     });
     const events = scoreEvents([p], UTC);
-    assert.equal(events.length, 1, "only the original solve scores");
+    assert.equal(events.filter((e) => e.points > 0).length, 1, "only the original solve scores");
+    assert.equal(events.length, 4, "the re-solves are still recorded as work");
+  });
+
+  test("a re-solve months later keeps that day in the streak", () => {
+    const p = solve("2026-01-01", "Easy", {
+      id: "two-sum",
+      solveHistory: [{ timestamp: at("2026-06-10") }],
+    });
+    const snap = computeSnapshot([p], { config: UTC, now: at("2026-06-10", 20) });
+    assert.ok(snap.currentStreak >= 1, "today counts although a recall is worth 4 points");
   });
 
   test("allows a recall once the cooldown has elapsed", () => {

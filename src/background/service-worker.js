@@ -51,7 +51,16 @@ import { verifyGfgProblem, runGfgVerifySweep, applyManualSlug } from "./gfg-veri
 import { checkLink, applyManualLink, verifyProblemLink } from "./link-verify.js";
 import { fetchLeetCodeProblemData, fetchLeetCodeProblemOutcome } from "./leetcode-api.js";
 import { fetchCFProblemData, fetchCFProblemOutcome } from "./codeforces-api.js";
-import { buildProviderChain, runAI, runAIJson, AIPipelineError } from "../core/ai-pipeline.js";
+import {
+  buildProviderChain,
+  runAI,
+  runAIJson,
+  runAIText,
+  AIPipelineError,
+} from "../core/ai-pipeline.js";
+import { coachBriefing, buildHintPrompt, HINT_LEVELS } from "../core/coach.js";
+import { computeSnapshot, configFromSettings } from "../core/gamification.js";
+import { isGamificationActive } from "../core/feature-flags.js";
 import { buildBannerAIPrompt, sanitizeBannerSpec } from "../core/banner-svg.js";
 import { fetchNeetCodeProblemOutcome } from "./neetcode-api.js";
 import {
@@ -1126,6 +1135,61 @@ async function handleSyncApplyImport(problems = []) {
   await applyImport(Array.isArray(problems) ? problems : []);
   return { saved: Array.isArray(problems) ? problems.length : 0 };
 }
+/**
+ * Send a message to every open tab on a platform's domain. Used to put the
+ * saved/review card on the problem page; a tab with no listener just rejects.
+ */
+function _notifySolveTabs(platform, payload) {
+  try {
+    const base = CONSTANTS.PLATFORMS?.[platform]?.baseUrl;
+    if (!base) return;
+    const host = new URL(base).hostname.replace(/^www\./, "");
+    chrome.tabs.query({ url: `*://*.${host}/*` }, (tabs) => {
+      for (const t of tabs || []) {
+        if (t.id != null) chrome.tabs.sendMessage(t.id, payload).catch(() => {});
+      }
+    });
+  } catch (e) {
+    dbg.warn(`_notifySolveTabs(): ${e?.message}`);
+  }
+}
+
+/** One line from the coach, for the bottom of the review card. */
+async function _coachNextLine() {
+  const briefing = coachBriefing(await Storage.getAllProblems());
+  const first = briefing.plan[0];
+  return first ? `${first.title}. ${first.why}` : "";
+}
+
+/** Tell the problem page the solve landed, whether it was a re-solve, and the streak. */
+async function _announceSolve(data, isRecall) {
+  let streak = 0;
+  try {
+    const settings = await Storage.getSettings();
+    if (isGamificationActive(settings)) {
+      const [problems, state] = await Promise.all([
+        Storage.getAllProblems(),
+        Storage.getGamificationState().catch(() => ({ vacations: [] })),
+      ]);
+      streak = computeSnapshot(problems, {
+        config: configFromSettings(settings),
+        vacations: state?.vacations || [],
+        streakFloorDay: settings.installDay || undefined,
+      }).currentStreak;
+    }
+  } catch (e) {
+    dbg.warn(`_announceSolve(): streak unavailable: ${e?.message}`);
+  }
+  const settings = await Storage.getSettings();
+  _notifySolveTabs(data.platform, {
+    type: "CODELEDGER_SOLVE_SAVED",
+    titleSlug: data.titleSlug,
+    recall: isRecall,
+    streak,
+    review: settings.autoReview !== false && data._requestAIReview === true ? "pending" : "off",
+  });
+}
+
 async function handleSolved(data) {
   await initPromise;
   dbg.log(`handleSolved(): received solve event, titleSlug=${data.titleSlug}`);
@@ -1175,7 +1239,15 @@ async function handleSolved(data) {
       return;
     }
   }
+  // Solving something already in the ledger is a re-solve. It is kept as work
+  // (Storage.saveProblem folds the old timestamp into solveHistory) and the
+  // on-page card says so.
+  const priorRecord = data.skipCommit ? null : await Storage.getProblem(data.id).catch(() => null);
+  const isRecall = !!priorRecord && Number(priorRecord.timestamp) !== Number(data.timestamp);
   await Storage.saveProblem(data);
+  if (!data.skipCommit) {
+    _announceSolve(data, isRecall).catch((e) => dbg.warn(`announceSolve failed: ${e?.message}`));
+  }
   await recordSolve({
     slug: data.titleSlug || data.id || "",
     platform: data.platform || "",
@@ -1261,8 +1333,20 @@ async function handleSolved(data) {
       let updatedData = applyInferredMetadata(data, inferredMetadata);
       await Storage.saveProblem(updatedData);
       dbg.log(`handleSolved(): ✓ AI review success via ${providerId} (${modelId})`);
+      _notifySolveTabs(data.platform, {
+        type: "CODELEDGER_REVIEW_READY",
+        titleSlug: data.titleSlug,
+        review,
+        provider: providerId,
+        next: await _coachNextLine().catch(() => ""),
+      });
     } catch (err) {
       dbg.warn(`handleSolved(): AI review failed (non-blocking):`, err?.message || err);
+      _notifySolveTabs(data.platform, {
+        type: "CODELEDGER_REVIEW_FAILED",
+        titleSlug: data.titleSlug,
+        reason: err?.message || "AI review failed",
+      });
     }
   }
 
@@ -4689,6 +4773,46 @@ Include 5-8 milestones. Build progressively. subtopics must be lowercase-hyphena
         } catch (e) {
           dbg.error(`onMessage(GENERATE_ROADMAP): failed:`, e?.message);
           sendResponse({ ok: false, error: e?.message || "Generation failed" });
+        }
+      })();
+      return true;
+    }
+
+    if (msg && msg.type === "COACH_BRIEFING") {
+      (async () => {
+        try {
+          sendResponse({ ok: true, briefing: coachBriefing(await Storage.getAllProblems()) });
+        } catch (e) {
+          sendResponse({ ok: false, error: e?.message || "Coach unavailable" });
+        }
+      })();
+      return true;
+    }
+
+    if (msg && msg.type === "COACH_HINT") {
+      (async () => {
+        try {
+          const level = Math.min(
+            Math.max(Math.round(Number(msg.level) || 1), 1),
+            HINT_LEVELS.length,
+          );
+          const problem = {
+            title: String(msg.title || "").slice(0, 120),
+            difficulty: String(msg.difficulty || "").slice(0, 12),
+            topic: String(msg.topic || "").slice(0, 60),
+            platform: String(msg.platform || "").slice(0, 30),
+            code: String(msg.code || "").slice(0, 4000),
+          };
+          const settings = await Storage.getSettings();
+          const r = await runAIText({
+            prompt: buildHintPrompt(problem, level),
+            settings,
+            label: "COACH_HINT",
+            timeoutMs: 40_000,
+          });
+          sendResponse({ ok: true, level, hint: r.text, providerId: r.providerId });
+        } catch (e) {
+          sendResponse({ ok: false, error: e?.message || "Hint failed" });
         }
       })();
       return true;
