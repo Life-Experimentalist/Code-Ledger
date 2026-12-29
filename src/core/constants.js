@@ -219,10 +219,14 @@ export const CONSTANTS = Object.freeze({
       blurb: "OpenRouter provider",
       endpoint: "https://openrouter.ai/api/v1",
       modelsEndpoint: "https://openrouter.ai/api/v1/models",
-      defaultModel: "meta-llama/llama-3.1-8b-instruct:free",
+      // `openrouter/free` is OpenRouter's own router: it picks a currently
+      // available free model per request, so the default cannot go stale the way
+      // a pinned model id does.
+      defaultModel: "openrouter/free",
       supportsLiveFetch: true,
       keyRequired: true,
-      freeTier: "offers models with a `:free` suffix at no cost",
+      freeTier:
+        "models ending in `:free` cost nothing, capped at 20 requests a minute and 50 a day (1000 a day once you have bought 10 credits)",
       auth: { header: "Authorization", prefix: "Bearer " },
       headers: {
         "HTTP-Referer": "https://codeledger.vkrishna04.me",
@@ -358,6 +362,28 @@ export const CONSTANTS = Object.freeze({
       apiBase: "https://backend-go.takeuforward.org/api",
       status: FEATURE_STATUS.BETA,
     },
+    atcoder: {
+      id: "atcoder",
+      name: "AtCoder",
+      color: "#3B82F6",
+      domains: ["atcoder.jp"],
+      baseUrl: "https://atcoder.jp",
+      // A task is /contests/{contest}/tasks/{taskId}; the contest is the task
+      // id's prefix ("abc300_a" → "abc300"), so makeProblemUrl derives it.
+      problemsBase: "https://atcoder.jp/contests/",
+      problemsetUrl: "https://atcoder.jp/contests/archive",
+      status: FEATURE_STATUS.BETA,
+    },
+    cses: {
+      id: "cses",
+      name: "CSES",
+      color: "#8B5CF6",
+      domains: ["cses.fi"],
+      baseUrl: "https://cses.fi",
+      problemsBase: "https://cses.fi/problemset/task/",
+      problemsetUrl: "https://cses.fi/problemset/",
+      status: FEATURE_STATUS.BETA,
+    },
   },
 
   PLATFORM_CODE: {
@@ -366,6 +392,8 @@ export const CONSTANTS = Object.freeze({
     codeforces: "cf",
     neetcode: "nc",
     takeuforward: "tuf",
+    atcoder: "ac",
+    cses: "cses",
   },
 
   CANONICAL_VOTES_REQUIRED: 5,
@@ -504,6 +532,11 @@ export const CONSTANTS = Object.freeze({
     if (platform === "codeforces") {
       return cfProblemUrl(titleSlug) || "#";
     }
+    if (platform === "atcoder") {
+      const contest = String(titleSlug).split("_")[0];
+      return `${p.problemsBase}${contest}/tasks/${titleSlug}`;
+    }
+    if (platform === "cses") return p.problemsBase + titleSlug;
     return p.problemsBase + titleSlug + "/";
   },
 

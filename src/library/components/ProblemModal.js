@@ -98,6 +98,18 @@ export const PLATFORM_META = {
     color: CONSTANTS.PLATFORMS.takeuforward.color,
     url: (slug) => CONSTANTS.PLATFORMS.takeuforward.problemsBase + slug,
   },
+  atcoder: {
+    favicon: "https://atcoder.jp/favicon.ico",
+    label: "AtCoder",
+    color: CONSTANTS.PLATFORMS.atcoder.color,
+    url: (slug) => CONSTANTS.makeProblemUrl("atcoder", slug),
+  },
+  cses: {
+    favicon: "https://cses.fi/favicon.ico",
+    label: "CSES",
+    color: CONSTANTS.PLATFORMS.cses.color,
+    url: (slug) => CONSTANTS.makeProblemUrl("cses", slug),
+  },
 };
 
 function _fmtElapsed(secs) {

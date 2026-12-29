@@ -168,6 +168,8 @@ const PLATFORM_LABEL = {
   codeforces: "Codeforces",
   neetcode: "NeetCode",
   takeuforward: "takeUforward",
+  atcoder: "AtCoder",
+  cses: "CSES",
 };
 
 function cssVar(name, fallback) {

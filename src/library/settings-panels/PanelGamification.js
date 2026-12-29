@@ -25,6 +25,7 @@ import {
 } from "../../core/gamification.js";
 import { badge, badgeSpecs, BADGE_NAMES, BADGE_ALT, DEFAULT_PICKS } from "../../core/badge-svg.js";
 import { SHIELDS_STYLES } from "../../core/badge-shields.js";
+import { BannerDesigner } from "./BannerDesigner.js";
 import { isGamificationActive, visibleAchievements } from "../../core/feature-flags.js";
 
 const dbg = createDebugger("PanelGamification");
@@ -623,6 +624,8 @@ export function PanelGamification({ settings, onSettingsChange }) {
           </label>
         </div>
       `}
+
+      <${BannerDesigner} settings=${settings} onSettingsChange=${onSettingsChange} />
     </div>
   `;
 }

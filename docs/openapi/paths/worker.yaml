@@ -34,9 +34,11 @@
       from github.com, which Lax permits and Strict would block.
 
       The `scope` query parameter is an allow-list, not a pass-through. Anything not
-      recognised falls back to the least-privilege default (`public_repo,workflow`).
-      `repo,workflow` is the only wider value accepted, and only for users who opt in
-      to a private ledger.
+      recognised falls back to the default (`public_repo,workflow,read:org`).
+      `read:org` is read-only membership, needed so the repository picker can list the
+      user's organisations. `repo,workflow,read:org` is the wider value, for users who
+      opt in to a private ledger. The older scope strings remain accepted so tokens
+      minted by earlier versions keep working.
     parameters:
       - in: path
         name: provider
@@ -50,8 +52,14 @@
         description: Requested OAuth scope. Unrecognised values silently become the default.
         schema:
           type: string
-          enum: [public_repo, "public_repo,workflow", repo, "repo,workflow"]
-          default: public_repo,workflow
+          enum:
+            - public_repo
+            - "public_repo,workflow"
+            - "public_repo,workflow,read:org"
+            - repo
+            - "repo,workflow"
+            - "repo,workflow,read:org"
+          default: "public_repo,workflow,read:org"
     responses:
       "302":
         description: Redirect to GitHub's authorization URL
@@ -81,6 +89,33 @@
           text/plain:
             schema:
               type: string
+
+/api/auth/github/client:
+  get:
+    tags: [auth]
+    summary: Public OAuth client ID
+    description: |
+      Returns the OAuth App's client ID so the extension can deep-link to the app's
+      page in the user's GitHub settings, where organisation access is granted. A
+      client ID is public by design — it is already in every authorize URL. Sent with
+      permissive CORS headers.
+    responses:
+      "200":
+        description: The client ID
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id]
+              properties:
+                client_id:
+                  type: string
+      "503":
+        description: OAuth is not configured on this worker
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ErrorResponse"
 
 /api/auth/github/callback:
   get:

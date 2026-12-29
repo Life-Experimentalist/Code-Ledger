@@ -21,6 +21,7 @@ import { GraphView } from "./views/GraphView.js";
 import { SettingsPageView } from "./views/SettingsPageView.js";
 import { CanonicalView } from "./views/CanonicalView.js";
 import { AIChatsView } from "./views/AIChatsView.js";
+import { CoachView } from "./views/CoachView.js";
 import { BehaviourBankView } from "./views/BehaviourBankView.js";
 import { PartyView } from "./views/PartyView.js";
 import { isAIActive, isGamificationActive } from "/core/feature-flags.js";
@@ -37,6 +38,7 @@ import { BrokenImportsModal } from "./components/BrokenImportsModal.js";
 import { markSettingsPendingCommit } from "/core/settings-auto-commit.js";
 import { pendingCommitStatus, formatRetryEta } from "/core/pending-commits.js";
 import { openOrFocusTab } from "/lib/browser-compat.js";
+import { evaluateSetup, SKIPPED_KEY } from "/core/setup-state.js";
 import { ErrorBoundary } from "../ui/components/ErrorBoundary.js";
 
 const WELCOME_URL =
@@ -281,7 +283,7 @@ function LibraryApp() {
             const hasRepo = !!(s?.github_repo || s?.gitRepo);
             if (!oauthToken) {
               // Never authenticated — show first-time setup prompt.
-              if (mounted) setSetupIncomplete(true);
+              // setup state is computed by the effect below
               return;
             }
             // Inject into local settings state so the Git panel "Connected" indicator works.
@@ -309,10 +311,8 @@ function LibraryApp() {
               if (!mounted) return;
               if (u?.login) setGitUser(u.login);
               if (u?.avatar_url && !s?.github_avatar) setGitAvatar(u.avatar_url);
-              setSetupIncomplete(!hasRepo);
             } catch (_) {
               // Network failure — don't clear the token, don't show expired banner.
-              if (mounted) setSetupIncomplete(!hasRepo);
             }
           });
         })
@@ -331,6 +331,7 @@ function LibraryApp() {
       "graph",
       "ai-chats",
       "behaviour-bank",
+      "coach",
       "canonical",
       "party",
       "settings",
@@ -344,7 +345,16 @@ function LibraryApp() {
     // from the open one — a second "Set up repository" click from the welcome
     // page just focuses this tab without remounting, so nothing happens at all.
     if (getQueryParam("openSetup") === "true") {
-      setPendingAutoSetup(true);
+      // Once per tab session. The URL is cleaned just below, but a reload can
+      // still replay it (restored history entry, a copied link, the side panel
+      // re-opening its last URL), and "Repository Connected" popping up again
+      // on every refresh reads as the extension having lost its state.
+      let alreadyHandled = false;
+      try {
+        alreadyHandled = sessionStorage.getItem("cl_auto_setup_done") === "1";
+        sessionStorage.setItem("cl_auto_setup_done", "1");
+      } catch (_) {}
+      if (!alreadyHandled) setPendingAutoSetup(true);
       updateQueryParams({ openSetup: null });
     }
   }, []);
@@ -353,11 +363,26 @@ function LibraryApp() {
   useEffect(() => {
     if (!loading && pendingAutoSetup) {
       setPendingAutoSetup(false);
-      handleSetupRepo();
+      // "Set up" has nothing to do for a repo that is already linked. The
+      // explicit "Change repo" button still opens the modal for that.
+      Storage.getSettings()
+        .then((s) => {
+          if (!(s?.github_repo || s?.gitRepo)) handleSetupRepo();
+        })
+        .catch(() => handleSetupRepo());
     }
   }, [loading, pendingAutoSetup]);
 
+  // The mount effect above reads ?tab= and calls setActiveTab, but that update
+  // is not applied until the next render — so on the first run activeTab is
+  // still "solutions" and this effect would write tab=solutions over the URL
+  // it was just told to open. Skip that first run.
+  const urlSyncReady = useRef(false);
   useEffect(() => {
+    if (!urlSyncReady.current) {
+      urlSyncReady.current = true;
+      return;
+    }
     updateQueryParams({
       tab: activeTab,
       q: activeTab === "search" && searchQuery ? searchQuery : null,
@@ -401,9 +426,12 @@ function LibraryApp() {
       const updatedSettings = await Storage.updateSettings(patch);
       dbg.log(`processOAuthToken(): ✓ settings saved`);
 
+      // Always hand the modal the newest token, open or not: after a scope
+      // upgrade (read:org) the old one would otherwise keep being used by a
+      // modal that is already on screen.
+      setOnboardingData({ username: user.login, token });
       if (!hasRepo) {
         dbg.log(`processOAuthToken(): no repo configured — opening onboarding modal`);
-        setOnboardingData({ username: user.login, token });
         setShowGitHubOnboarding(true);
       }
 
@@ -411,7 +439,6 @@ function LibraryApp() {
       setGitAvatar(user.avatar_url || null);
       setSettings(updatedSettings);
       setTokenExpired(false);
-      setSetupIncomplete(false);
       dbg.log(`processOAuthToken(): ✓ complete — user=${user.login}, showOnboarding=${!hasRepo}`);
     } catch (e) {
       rawError("[CodeLedger:LibraryApp] processOAuthToken(): FATAL —", e?.message || e);
@@ -492,6 +519,49 @@ function LibraryApp() {
     chrome.storage.onChanged.addListener(handleStorageAuth);
     return () => chrome.storage.onChanged.removeListener(handleStorageAuth);
   }, [processOAuthToken]);
+
+  // Keep `settings` (and what is derived from it) in step with storage.
+  //
+  // `settings` is read once at mount. Everything that changes it from another
+  // context — the welcome page's setup flow, the onboarding modal in a second
+  // tab, the service worker, a sync from another device — wrote to storage and
+  // this page never heard: the banner kept saying "Setup incomplete", the Git
+  // panel showed "?" for the account and "/My-DSA-Life" for the repo, until a
+  // manual reload. The header looked right only because it reads its own copy
+  // (`gitUser`), which is why the page disagreed with itself.
+  useEffect(() => {
+    if (!chrome?.storage?.onChanged) return;
+    const onSettingsStorage = (changes, area) => {
+      if (area && area !== "local") return;
+      const change = changes[CONSTANTS.SK.SETTINGS];
+      if (!change?.newValue) return;
+      const next = change.newValue;
+      // github_token is injected for display and never stored — keep it.
+      setSettings((prev) => ({ ...next, github_token: prev?.github_token || "" }));
+      if (next.github_username) setGitUser(next.github_username);
+      if (next.github_avatar) setGitAvatar(next.github_avatar);
+      const hasRepo = !!(next.github_repo || next.gitRepo);
+      // Only complete when there is a token too: a linked repo with no sign-in
+      // is still an incomplete setup.
+      if (hasRepo) {
+        Storage.getAuthToken("github")
+          .then(() => {})
+          .catch(() => {});
+      }
+    };
+    chrome.storage.onChanged.addListener(onSettingsStorage);
+    return () => chrome.storage.onChanged.removeListener(onSettingsStorage);
+  }, []);
+
+  // The account name the header shows (`gitUser`) comes from a live /user call;
+  // the settings copy can lag or be missing. Give the settings views the same
+  // answer so they cannot contradict the header. Memoized: panels key effects
+  // on this object, and a new one every render would re-run them forever.
+  const viewSettings = useMemo(
+    () =>
+      gitUser && !settings?.github_username ? { ...settings, github_username: gitUser } : settings,
+    [settings, gitUser],
+  );
 
   // Refresh problem list when service worker saves a new problem (e.g. auto-detected solve).
   useEffect(() => {
@@ -623,6 +693,9 @@ function LibraryApp() {
     const authUrl = `${CONSTANTS.URLS.AUTH_WORKER}/auth/github`;
     dbg.log(`triggerReauth(): opening OAuth popup → ${authUrl}`);
     setReauthBusy(true);
+    // Remember what is stored now, so a popup that is closed without finishing
+    // sign-in cannot hand the old (possibly expired) token back as if it were new.
+    const previous = Storage.getAuthToken("github").catch(() => "");
     const popup = window.open(authUrl, "OAuth", "width=600,height=700");
     if (!popup) {
       setReauthBusy(false);
@@ -649,9 +722,9 @@ function LibraryApp() {
         // retry loop so we still catch the token without needing onChanged to fire.
         let attempts = 0;
         const checkToken = setInterval(() => {
-          Storage.getAuthToken("github")
-            .then((t) => {
-              if (t) {
+          Promise.all([Storage.getAuthToken("github"), previous])
+            .then(([t, before]) => {
+              if (t && t !== before) {
                 clearInterval(checkToken);
                 dbg.log(`triggerReauth(): token found in storage — processing`);
                 processOAuthToken(t, "github").catch((e) =>
@@ -691,6 +764,7 @@ function LibraryApp() {
 
   const navItems = [
     { id: "solutions", label: "Solutions", icon: "💡" },
+    { id: "coach", label: "Coach", icon: "🧭" },
     { id: "analytics", label: "Analytics", icon: "📈" },
     { id: "graph", label: "Graph", icon: "🔗" },
     // Same reasoning as Party below: with no provider switched on there is
@@ -709,6 +783,37 @@ function LibraryApp() {
     ...(isGamificationActive(settings) ? [{ id: "party", label: "Party", icon: "🎉" }] : []),
     { id: "settings", label: "Settings", icon: "⚙️" },
   ];
+
+  // "Complete setup" stays until every checklist step is done or skipped, not
+  // merely until a repo is linked. Skipping happens on the welcome tab, which is
+  // another page, so its localStorage write is picked up through the storage event.
+  const [setupTick, setSetupTick] = useState(0);
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (!e || e.key === SKIPPED_KEY || e.key === null) setSetupTick((t) => t + 1);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  useEffect(() => {
+    if (loading) return undefined;
+    let live = true;
+    evaluateSetup(settings, problems)
+      .then((r) => live && setSetupIncomplete(r.outstanding))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [
+    loading,
+    settings?.github_repo,
+    settings?.gitRepo,
+    settings?.github_owner,
+    settings?.github_token,
+    problems.length,
+    setupTick,
+    gitUser,
+  ]);
 
   const handleSettingsChange = async (key, value) => {
     // Only the keys this change actually touches are written. `settings` here
@@ -807,6 +912,7 @@ function LibraryApp() {
         settings=${settings}
         onSettingsChange=${handleSettingsChange}
       />`;
+    if (activeTab === "coach") return html`<${CoachView} problems=${enrichedProblems} />`;
     if (activeTab === "behaviour-bank")
       return html`<${BehaviourBankView} problems=${enrichedProblems} onNavigate=${setActiveTab} />`;
     if (activeTab === "canonical") return html`<${CanonicalView} problems=${enrichedProblems} />`;
@@ -818,7 +924,7 @@ function LibraryApp() {
       />`;
     if (activeTab === "settings")
       return html`<${SettingsPageView}
-        settings=${settings}
+        settings=${viewSettings}
         onSettingsChange=${handleSettingsChange}
         onSetupRepo=${handleSetupRepo}
         onConnect=${triggerReauth}
@@ -1153,8 +1259,9 @@ function LibraryApp() {
                     <div class="flex items-center gap-2 min-w-0">
                       <span class="text-amber-400 shrink-0">⚠</span>
                       <p class="text-xs text-amber-300">
-                        Setup incomplete — connect GitHub and link a repo to start auto-committing
-                        solutions.
+                        ${settings?.github_repo || settings?.gitRepo
+                          ? "Your repo is linked. A few setup steps are still open, skip any you do not need."
+                          : "Setup incomplete — connect GitHub and link a repo to start auto-committing solutions."}
                       </p>
                     </div>
                     <div class="flex items-center gap-2 shrink-0">

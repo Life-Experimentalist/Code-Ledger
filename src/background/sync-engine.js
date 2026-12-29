@@ -4,6 +4,7 @@
  */
 
 import { Storage } from "../core/storage.js";
+import { reconcileGfgDatesFromRepo } from "../core/gfg-date-repair.js";
 import { CONSTANTS } from "../core/constants.js";
 import { registry } from "../core/handler-registry.js";
 import { createDebugger } from "../lib/debug.js";
@@ -179,7 +180,21 @@ export async function importFromRepo(owner, repo, git) {
     return p;
   });
 
-  const localProblems = await Storage.getAllProblems();
+  let localProblems = await Storage.getAllProblems();
+
+  // The repo is the source of truth for GFG solve dates. A local record still
+  // holding the old import-time stamp takes the repo's corrected date (or its
+  // "unknown") instead of raising a conflict or pushing the stale stamp back.
+  try {
+    const fixes = reconcileGfgDatesFromRepo(localProblems, remoteProblems);
+    for (const rec of fixes) await Storage.saveProblem(rec, { replace: true });
+    if (fixes.length) {
+      dbg.log(`importFromRepo(): took ${fixes.length} corrected GFG solve date(s) from the repo`);
+      localProblems = await Storage.getAllProblems();
+    }
+  } catch (e) {
+    dbg.warn("importFromRepo(): GFG date reconcile failed (non-blocking):", e?.message);
+  }
   const localByCommitKey = new Map(
     localProblems.map((p) => [_syncCommitKey(p), p]).filter(([key]) => Boolean(key)),
   );

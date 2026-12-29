@@ -52,7 +52,7 @@ function StreakStrip({ snapshot }) {
               : "text-slate-600"}"
             >${snapshot.currentStreak}</span
           >
-          <span class="text-[10px] uppercase tracking-widest text-slate-500">
+          <span class="text-[11px] font-medium uppercase tracking-wider text-slate-500">
             ${snapshot.currentStreak === 1 ? "day" : "days"}
           </span>
         </div>
@@ -189,15 +189,15 @@ function PopupApp() {
       <div class="grid grid-cols-3 gap-2 mb-4">
         <div class="bg-white/5 border border-white/5 rounded p-2 flex flex-col items-center">
           <span class="text-emerald-400 font-bold">${stats.easy}</span>
-          <span class="text-[10px] text-slate-500 uppercase">Easy</span>
+          <span class="text-[11px] text-slate-500 uppercase tracking-wide">Easy</span>
         </div>
         <div class="bg-white/5 border border-white/5 rounded p-2 flex flex-col items-center">
           <span class="text-amber-400 font-bold">${stats.medium}</span>
-          <span class="text-[10px] text-slate-500 uppercase">Med</span>
+          <span class="text-[11px] text-slate-500 uppercase tracking-wide">Med</span>
         </div>
         <div class="bg-white/5 border border-white/5 rounded p-2 flex flex-col items-center">
           <span class="text-rose-400 font-bold">${stats.hard}</span>
-          <span class="text-[10px] text-slate-500 uppercase">Hard</span>
+          <span class="text-[11px] text-slate-500 uppercase tracking-wide">Hard</span>
         </div>
       </div>
 
@@ -210,14 +210,16 @@ function PopupApp() {
           />
           <div class="mt-2">
             <button
-              class="w-full py-2 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-cyan-400 text-xs font-bold uppercase tracking-widest"
+              class="w-full py-2.5 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-cyan-400 text-sm font-semibold"
               onClick=${() => searchLibrary(document.getElementById("popup-search").value || "")}
             >
               Search
             </button>
           </div>
         </div>
-        <h2 class="text-[10px] uppercase tracking-widest text-slate-500 mb-2">Recent Solves</h2>
+        <h2 class="text-[11px] font-medium uppercase tracking-wider text-slate-500 mb-2">
+          Recent Solves
+        </h2>
         ${recent.length === 0
           ? html`
               <div
@@ -241,7 +243,7 @@ function PopupApp() {
                         >
                           ${p.title}
                         </p>
-                        <p class="text-[9px] text-slate-500 uppercase hidden sm:block">
+                        <p class="text-[11px] text-slate-500 hidden sm:block">
                           ${p.platform} • ${p.difficulty}
                         </p>
                       </div>
@@ -298,7 +300,7 @@ function PopupApp() {
         : ""}
       <div class="flex flex-col gap-2 mb-2">
         <button
-          class="w-full py-2 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-cyan-400 text-xs font-bold uppercase tracking-widest hover:bg-cyan-500/20 transition-colors"
+          class="w-full py-2.5 bg-cyan-500/10 border border-cyan-500/30 rounded-lg text-cyan-400 text-sm font-semibold hover:bg-cyan-500/20 transition-colors"
           onClick=${() => openLibrary("solutions")}
         >
           Open Library
@@ -306,7 +308,7 @@ function PopupApp() {
         ${isAIActive(settings)
           ? html`
               <button
-                class="w-full py-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-300 text-xs font-bold uppercase tracking-widest hover:bg-emerald-500/20 transition-colors"
+                class="w-full py-2.5 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-emerald-300 text-sm font-semibold hover:bg-emerald-500/20 transition-colors"
                 onClick=${() => openLibrary("ai-chats")}
               >
                 AI Chats
@@ -314,7 +316,7 @@ function PopupApp() {
             `
           : ""}
         <button
-          class="w-full py-2 bg-white/5 border border-white/10 rounded-lg text-slate-300 text-xs font-bold uppercase tracking-widest hover:bg-white/10 transition-colors"
+          class="w-full py-2.5 bg-white/5 border border-white/10 rounded-lg text-slate-300 text-sm font-semibold hover:bg-white/10 transition-colors"
           onClick=${() => openLibrary("settings")}
         >
           Settings
@@ -326,12 +328,12 @@ function PopupApp() {
           <div
             class="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.6)]"
           ></div>
-          <span class="text-[9px] uppercase tracking-widest text-emerald-500/70">Ready</span>
+          <span class="text-[11px] font-medium text-emerald-500/70">Ready</span>
         </div>
         <button
           onClick=${openWelcome}
           title="Reopen the setup guide"
-          class="text-[9px] uppercase tracking-widest text-slate-600 hover:text-cyan-400 transition-colors"
+          class="text-[11px] font-medium text-slate-600 hover:text-cyan-400 transition-colors"
         >
           Setup guide
         </button>

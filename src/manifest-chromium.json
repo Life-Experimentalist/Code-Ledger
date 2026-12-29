@@ -23,7 +23,9 @@
     ],
     "host_permissions": [
         "https://codeledger.vkrishna04.me/*",
+        "*://*.atcoder.jp/*",
         "*://*.codeforces.com/*",
+        "*://*.cses.fi/*",
         "*://*.geeksforgeeks.org/*",
         "*://*.leetcode.com/*",
         "*://*.neetcode.io/*",
@@ -43,7 +45,9 @@
     "content_scripts": [
         {
             "matches": [
+                "*://*.atcoder.jp/*",
                 "*://*.codeforces.com/*",
+                "*://*.cses.fi/*",
                 "*://*.geeksforgeeks.org/*",
                 "*://*.leetcode.com/*",
                 "*://*.neetcode.io/*",
@@ -98,6 +102,8 @@
                 "handlers/platforms/codeforces/*",
                 "handlers/platforms/neetcode/*",
                 "handlers/platforms/takeuforward/*",
+                "handlers/platforms/atcoder/*",
+                "handlers/platforms/cses/*",
                 "handlers/_base/*",
                 "handlers/ai/*",
                 "handlers/git/*",
@@ -109,11 +115,14 @@
                 "content/*",
                 "ui/floating-ai.js",
                 "ui/floating-timer.js",
+                "ui/solve-review-card.js",
                 "ui/manual-exchange.js",
                 "ui/components/AIMarkdownRenderer.js"
             ],
             "matches": [
+                "*://*.atcoder.jp/*",
                 "*://*.codeforces.com/*",
+                "*://*.cses.fi/*",
                 "*://*.geeksforgeeks.org/*",
                 "*://*.leetcode.com/*",
                 "*://*.neetcode.io/*",

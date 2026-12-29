@@ -137,8 +137,8 @@ user-to-server token cannot create repositories. Register it at
 
 There are no permissions to configure. OAuth Apps carry no stored permission
 set; scopes are requested per authorization, and the Worker requests
-`public_repo,workflow` by default and `repo` when the user chooses a private
-ledger.
+`public_repo,workflow,read:org` by default and `repo,workflow,read:org` when the
+user chooses a private ledger.
 
 > For the full walkthrough, including secret rotation, see
 > [GitHub OAuth App setup](github-oauth-app-setup.md).

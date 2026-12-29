@@ -46,7 +46,7 @@ export class OpenRouterHandler extends BaseAIHandler {
           type: "text",
           default: "",
           advanced: true,
-          placeholder: "meta-llama/llama-3.1-8b-instruct:free",
+          placeholder: "openrouter/free",
         },
         {
           key: "openrouter_endpoint",
@@ -84,27 +84,37 @@ export class OpenRouterHandler extends BaseAIHandler {
       if (!key) break;
 
       try {
-        const res = await fetch(`${endpoint}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${key}`,
-            "HTTP-Referer": "https://codeledger.vkrishna04.me",
-            "X-Title": "CodeLedger",
-          },
-          body: JSON.stringify({
-            model,
-            messages: [{ role: "user", content: prompt }],
-          }),
-          signal: AbortSignal.timeout(60_000),
-        });
+        // A pinned `:free` model is the fragile case: free models are removed or
+        // rate limited without notice. When it fails for a reason that is about
+        // the model, not the key, ask OpenRouter's free router for any live free
+        // model instead of surfacing the failure.
+        const tryModels = model === "openrouter/free" ? [model] : [model, "openrouter/free"];
+        let res = null;
+        for (const m of tryModels) {
+          // eslint-disable-next-line no-await-in-loop
+          res = await fetch(`${endpoint}/chat/completions`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${key}`,
+              "HTTP-Referer": "https://codeledger.vkrishna04.me",
+              "X-Title": "CodeLedger",
+            },
+            body: JSON.stringify({ model: m, messages: [{ role: "user", content: prompt }] }),
+            signal: AbortSignal.timeout(60_000),
+          });
+          this._updateRateLimits(res.headers);
+          if (res.ok || ![404, 429, 502, 503].includes(res.status)) break;
+          this.dbg.warn(`review(): ${m} returned ${res.status}, trying the free router`);
+        }
 
-        this._updateRateLimits(res.headers);
-
-        if (!res.ok)
+        if (!res.ok) {
+          const retryAfter = Number(res.headers.get("retry-after"));
           throw Object.assign(new Error(`OpenRouter API error: ${res.status}`), {
             status: res.status,
+            retryAfter: Number.isFinite(retryAfter) ? retryAfter : undefined,
           });
+        }
 
         const data = await res.json();
         const content = data.choices?.[0]?.message?.content || "";

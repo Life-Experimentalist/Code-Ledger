@@ -4,6 +4,7 @@
  */
 
 import { h, useState, useEffect, useRef } from "../../vendor/preact-bundle.js";
+import { hasLedgerTopic } from "../../handlers/git/github/repo-utils.js";
 import { htm } from "../../vendor/preact-bundle.js";
 const html = htm.bind(h);
 
@@ -96,9 +97,9 @@ export function PanelGit({ settings, onSettingsChange, onSetupRepo, onConnect })
           .then((r) => r.json())
           .then((repos) => {
             if (!Array.isArray(repos)) return;
-            const found = repos.find(
-              (r) => Array.isArray(r.topics) && r.topics.includes("code-ledger"),
-            );
+            // The onboarding wizard tags repos "codeledger"; this used to look for
+            // "code-ledger" only, so a repo CodeLedger itself created was never found.
+            const found = repos.find(hasLedgerTopic);
             if (found)
               setDetectedRepo({
                 owner: found.owner?.login || found.full_name.split("/")[0],

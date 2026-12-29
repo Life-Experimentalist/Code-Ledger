@@ -45,3 +45,44 @@ export function cleanGfgSlug(slug) {
   }
   return clean;
 }
+
+/**
+ * Pull the problem slug out of any GeeksForGeeks problem URL or path:
+ * `practice.geeksforgeeks.org/problems/x/1?utm=…#tab`, `/problems/x/0`,
+ * `www.geeksforgeeks.org/problems/x/`. Query, hash, the `/0` `/1` page suffix
+ * and a trailing slash are dropped; the result goes through `cleanGfgSlug`.
+ * Returns "" when there is no `/problems/<slug>` in the input.
+ *
+ * @param {string} input a URL, a pathname, or a bare slug
+ * @returns {string}
+ */
+export function gfgSlugFromUrl(input) {
+  if (!input) return "";
+  let s = String(input).trim().split(/[?#]/)[0];
+  const m = s.match(/\/problems\/([^/]+)/);
+  if (m) s = m[1];
+  else if (/[/:]/.test(s)) return "";
+  try {
+    s = decodeURIComponent(s);
+  } catch {
+    /* keep it raw */
+  }
+  return cleanGfgSlug(s.toLowerCase());
+}
+
+/**
+ * One key per problem however GFG spelled its slug over the years: base name,
+ * `--` separator and trailing generation id all removed. Only a suffix of four
+ * or more digits (or a `--<digits>` tail) is treated as an id, so `buy-stock-2`
+ * and `2-sum-…` keep their numbers. Use it to detect duplicates, never as a URL.
+ *
+ * @param {string} slugOrUrl
+ * @returns {string}
+ */
+export function gfgIdentityKey(slugOrUrl) {
+  const slug = gfgSlugFromUrl(slugOrUrl) || String(slugOrUrl || "").toLowerCase();
+  return slug
+    .replace(/--\d+$/, "")
+    .replace(/-?\d{4,}$/, "")
+    .replace(/-+$/, "");
+}

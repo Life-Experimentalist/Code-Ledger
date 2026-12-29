@@ -161,10 +161,10 @@ export function dropWorkflowItems(items, gamification, settings) {
 }
 
 /** The scope string to request when the user wants private repositories. */
-export const PRIVATE_SCOPE = "repo,workflow";
+export const PRIVATE_SCOPE = "repo,workflow,read:org";
 
 /** The scope string requested by default — public repositories only. */
-export const PUBLIC_SCOPE = "public_repo,workflow";
+export const PUBLIC_SCOPE = "public_repo,workflow,read:org";
 
 /**
  * Turns a GitHub API failure into a sentence that names the cause and the fix.
@@ -226,4 +226,17 @@ export function describeGitHubError(err, context = {}) {
   }
 
   return raw;
+}
+
+/**
+ * True when the token may list the user's organisations.
+ * `GET /user/orgs` answers an empty list — not an error — without `read:org`
+ * (or `user`), which is why a missing organisation looks like "you have none".
+ * Unknown scopes (null) return true: the request is the real check.
+ *
+ * @param {Set<string>|null} scopes
+ */
+export function canReadOrgs(scopes) {
+  if (!scopes) return true;
+  return scopes.has("read:org") || scopes.has("admin:org") || scopes.has("user");
 }

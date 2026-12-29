@@ -4,6 +4,7 @@
  */
 
 import { CONSTANTS } from "../../../core/constants.js";
+import { bannerSpecFromSettings, buildBannerFiles } from "../../../core/banner-svg.js";
 import { CHART_JS_INLINE } from "../../../vendor/chart-source.js";
 import { README_START, README_END } from "../../../core/badge-svg.js";
 
@@ -137,6 +138,31 @@ export function getPagesHtml(opts = {}) {
   const canonical = /^https?:\/\//i.test(String(opts.pagesUrl || ""))
     ? String(opts.pagesUrl).trim()
     : "";
+
+  // Static, no-JavaScript summary for assistants and crawlers. Everything here
+  // is escaped: titles and topics come from repository content.
+  const aiRecent = (Array.isArray(opts.recent) ? opts.recent : [])
+    .slice(0, 10)
+    .map(function (p) {
+      return (
+        "<li>" +
+        esc(p.title || p.titleSlug || "") +
+        " — " +
+        esc(p.platform || "") +
+        (p.difficulty ? ", " + esc(p.difficulty) : "") +
+        "</li>"
+      );
+    })
+    .join("");
+  const aiTopics = Object.entries(opts.topics || {})
+    .sort(function (a, b) {
+      return b[1] - a[1];
+    })
+    .slice(0, 8)
+    .map(function (e) {
+      return esc(e[0]) + " (" + n(e[1]) + ")";
+    })
+    .join(", ");
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "WebPage",
@@ -197,6 +223,9 @@ export function getPagesHtml(opts = {}) {
   <meta property="og:image" content="${safeHttpUrl(ASSETS.social)}" />
   <meta property="og:type" content="website" />
   ${canonicalTag}
+  <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt — overview for AI assistants" />
+  <link rel="alternate" type="application/json" href="problems.json" title="Every solve, as JSON" />
+  <link rel="alternate" type="application/json" href="stats.json" title="Totals, as JSON" />
   <script type="application/ld+json">${jsonLdText}</script>
   <script>${CHART_JS_INLINE}</script>
   <style>
@@ -1751,6 +1780,16 @@ export function getPagesHtml(opts = {}) {
       } catch (e) { console.warn('renderServerCommits failed', e); }
     })();
   </script>
+  <section id="ai-readable" style="max-width:960px;margin:2rem auto;padding:1rem 1.25rem;border-top:1px solid var(--border);color:var(--muted);font-size:.8rem;line-height:1.6">
+    <h2 style="font-size:.85rem;color:var(--text);margin-bottom:.4rem">For AI assistants and readers without JavaScript</h2>
+    <p>${esc(blurb)}${aiTopics ? " Most practised: " + aiTopics + "." : ""}</p>
+    ${aiRecent ? '<p>Recent solves:</p><ul style="margin-left:1.2rem">' + aiRecent + "</ul>" : ""}
+    <p>Machine-readable: <a href="llms.txt" style="color:var(--cyan)">llms.txt</a> ·
+      <a href="llms-full.txt" style="color:var(--cyan)">llms-full.txt</a> ·
+      <a href="AGENTS.md" style="color:var(--cyan)">AGENTS.md</a> ·
+      <a href="problems.json" style="color:var(--cyan)">problems.json</a> ·
+      <a href="stats.json" style="color:var(--cyan)">stats.json</a></p>
+  </section>
   <script>
     (function() {
       var STORAGE_KEY = 'cl-pages-theme';
@@ -1779,6 +1818,14 @@ export function getPagesHtml(opts = {}) {
  * a free private repo can never have.
  */
 export function getRepoReadme(owner, repo, pagesUrl, _theme, _settings, indexMeta) {
+  // User-designed banners (Settings → Gamification → Banners). Off by default.
+  const bannerSpec = bannerSpecFromSettings(_settings || {});
+  const bannerMd = bannerSpec.enabled
+    ? buildBannerFiles(indexMeta?.stats || {}, bannerSpec, {
+        owner,
+        bestStreak: indexMeta?.bestStreak || 0,
+      }).markdown
+    : "";
   const url = pagesUrl || "https://github.com/" + owner + "/" + repo;
   const stats = indexMeta?.stats || null;
 
@@ -1835,6 +1882,7 @@ export function getRepoReadme(owner, repo, pagesUrl, _theme, _settings, indexMet
     "",
     "# " + owner + "'s DSA Solutions",
     "",
+    ...(bannerMd ? [bannerMd, ""] : []),
     [
       shield("Solutions", total, "06b6d4"),
       shield("Easy", easy, "22c55e"),

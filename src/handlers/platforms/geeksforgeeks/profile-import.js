@@ -235,6 +235,44 @@ const EMPTY_MONTH_RUN = 18;
 const DATE_KEY_RE = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/;
 
 /**
+ * Offer to fold records that are one problem under several URL spellings
+ * (`x`, `x102404`, `x--102404`) into one. Previews first; nothing changes
+ * without a yes.
+ */
+async function offerDuplicateMerge(show) {
+  const send = (m) => new Promise((res) => runtime.sendMessage(m, (r) => res(r || {})));
+  const plan = await send({ type: "GFG_MERGE_DUPLICATES", apply: false });
+  if (!plan.ok || !plan.count) return;
+  const removed = plan.plans.reduce((n, p) => n + p.remove.length, 0);
+  const ok = window.confirm(
+    `${plan.count} GeeksForGeeks problem(s) are stored more than once under different URL spellings ` +
+      `(${removed} extra record(s)).\n\nMerge each group into one record? Code, notes and every solve date are kept.`,
+  );
+  if (!ok) return;
+  const done = await send({ type: "GFG_MERGE_DUPLICATES", apply: true });
+  show(done.ok ? `Merged ${done.count} duplicate group(s).` : `Merge failed: ${done.error}`);
+}
+
+/**
+ * Find library records the old importer stamped with the import time and offer
+ * to correct them: real date where GFG published one, otherwise "unknown".
+ */
+async function offerDateRepair(solveDates, show) {
+  const send = (m) => new Promise((res) => runtime.sendMessage(m, (r) => res(r || {})));
+  const plan = await send({ type: "GFG_REPAIR_DATES", realDates: solveDates, apply: false });
+  if (!plan.ok || !plan.count) return;
+  const dated = plan.changes.filter((c) => c.to).length;
+  const ok = window.confirm(
+    `${plan.count} GeeksForGeeks solves carry the import time as their solve date.\n\n` +
+      `${dated} can get their real date; ${plan.count - dated} will be marked "date unknown" ` +
+      `(they still count for points, but not for streaks or the heatmap).\n\nFix them now?`,
+  );
+  if (!ok) return;
+  const done = await send({ type: "GFG_REPAIR_DATES", realDates: solveDates, apply: true });
+  show(done.ok ? `Fixed ${done.count} solve date(s).` : `Date repair failed: ${done.error}`);
+}
+
+/**
  * Pull `{slug: epochMs}` out of one month's response.
  *
  * Deliberately strict about what it recognises. A response whose shape does not
@@ -613,6 +651,11 @@ async function runProfileImport(makeProblemId, btn) {
       return {};
     });
 
+    // Records an older build stamped with the import time. Preview first, fix
+    // only on an explicit yes — it rewrites dates the user may have seen.
+    await offerDateRepair(solveDates, show);
+    await offerDuplicateMerge(show);
+
     const undated = submissions.filter((s) => !solveDates[s.slug]).length;
     show(
       `Building import — ${submissions.length - undated} dated, ${undated} without a published date…`,
@@ -682,43 +725,33 @@ async function runProfileImport(makeProblemId, btn) {
       }
     }
 
-    const filteredProblems = [];
-    const idsToDelete = [];
-
-    for (const p of bulkProblems) {
-      const cleanSlug = cleanGfgSlugForComparison(p.titleSlug);
-      const existing = existingGfgCleanSlugs.get(cleanSlug);
-      if (existing) {
-        // If existing has code or was not imported from profile, skip
-        if (existing.code?.trim().length > 0 || !existing._importedFromProfile) {
-          continue;
-        }
-        // If existing is a legacy corrupt import, queue it for deletion and
-        // import the clean one. "Corrupt" means cleaning would change the slug
-        // — a modern canonical slug like `geeks-island--170646` contains "--"
-        // legitimately and is a fixed point of cleanGfgSlug, so a bare
-        // includes("--") check would delete a correct record here.
-        if (existing.titleSlug && cleanGfgSlug(existing.titleSlug) !== existing.titleSlug) {
-          idsToDelete.push(existing.id);
-          filteredProblems.push(p);
-        } else {
-          // Already clean in library, skip
-          continue;
-        }
-      } else {
-        filteredProblems.push(p);
+    // Re-import is a merge, not "skip what exists": every stored problem the
+    // profile also returns gets its missing details filled from the import
+    // (and its date from GFG if it only has an import stamp), and the stored
+    // work — code, notes, tags, re-solve history — is kept. Problems GFG no
+    // longer returns are left alone. Counts first; nothing changes without a yes.
+    const send = (m) => new Promise((res) => runtime.sendMessage(m, (r) => res(r || {})));
+    const preview = await send({
+      type: "GFG_MERGE_INCOMING",
+      problems: bulkProblems,
+      apply: false,
+    });
+    if (preview.ok) {
+      const go = window.confirm(
+        `Re-import preview:\n• ${preview.add} new problem(s) will be added\n` +
+          `• ${preview.update} existing problem(s) get missing details filled in\n` +
+          `• ${preview.unchanged} already complete\n\n` +
+          `Nothing stored is overwritten or removed. Continue?`,
+      );
+      if (!go) {
+        show("Import cancelled — nothing changed.");
+        btn.disabled = false;
+        return;
       }
+      await send({ type: "GFG_MERGE_INCOMING", problems: bulkProblems, apply: true });
     }
-
-    // Delete queued legacy problems
-    if (idsToDelete.length > 0) {
-      show(`Cleaning up ${idsToDelete.length} legacy GFG problem placeholders…`);
-      for (const id of idsToDelete) {
-        await new Promise((res) => {
-          runtime.sendMessage({ type: "DELETE_PROBLEM", id }, () => res());
-        }).catch(() => {});
-      }
-    }
+    const newSlugs = new Set(preview.ok ? preview.newSlugs : bulkProblems.map((p) => p.titleSlug));
+    const filteredProblems = bulkProblems.filter((p) => newSlugs.has(p.titleSlug));
     const skipped = bulkProblems.length - filteredProblems.length;
 
     if (filteredProblems.length === 0) {

@@ -88,6 +88,31 @@ function cfSlugFromInput(input) {
   return buildCFSlug(parts.contestId, parts.index.toUpperCase());
 }
 
+/** AtCoder task id ("abc300_a") from a /tasks/ URL or a bare id. */
+function atcoderSlugFromInput(input) {
+  let s = String(input || "").trim();
+  if (!s) return "";
+  if (/:\/\//.test(s)) {
+    if (!s.toLowerCase().includes("atcoder.jp")) return "";
+    const m = s.match(/\/tasks\/([^/?#]+)/i);
+    if (!m) return "";
+    s = m[1];
+  }
+  s = decodeSafe(s).trim().toLowerCase();
+  return /^[a-z0-9_]+$/.test(s) && s.includes("_") ? s : "";
+}
+
+/** CSES task number from /problemset/task/{n} or a bare number. */
+function csesSlugFromInput(input) {
+  let s = String(input || "").trim();
+  if (/:\/\//.test(s)) {
+    if (!s.toLowerCase().includes("cses.fi")) return "";
+    const m = s.match(/\/problemset\/task\/(\d+)/i);
+    return m ? m[1] : "";
+  }
+  return /^\d+$/.test(s) ? s : "";
+}
+
 /**
  * Per-platform link input parsers. Each returns the canonical stored slug, or
  * "" when nothing slug-shaped for that platform can be extracted.
@@ -98,6 +123,8 @@ export const LINK_PARSERS = {
   codeforces: cfSlugFromInput,
   neetcode: problemsPathParser("neetcode.io"),
   takeuforward: problemsPathParser("takeuforward.org"),
+  atcoder: atcoderSlugFromInput,
+  cses: csesSlugFromInput,
 };
 
 /**

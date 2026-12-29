@@ -4,6 +4,7 @@
  */
 
 import { createDebugger } from "../../../lib/debug.js";
+import { gfgSlugFromUrl } from "../../../core/gfg-utils.js";
 const dbg = createDebugger("GFGPageDetector");
 
 export const PAGE_TYPES = {
@@ -19,7 +20,9 @@ export function detectPage(pathname) {
 
   if (clean.includes("/problems/")) {
     const parts = clean.split("/problems/");
-    const slug = parts[1]?.split("/")[0] || "";
+    // One spelling per problem however the URL arrived: `/1`, `/0`, query,
+    // legacy `--digits`. Everything downstream keys on this.
+    const slug = gfgSlugFromUrl(clean) || "";
     dbg.log(`Problem page detected: ${slug}`);
     return { type: PAGE_TYPES.PROBLEM, slug };
   }

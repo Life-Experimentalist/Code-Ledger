@@ -86,6 +86,16 @@ export const PORTABLE_SETTINGS = [
   "gamificationAchievementPicks",
   "gamificationActions",
   "gamificationActionsHour",
+  // README banners and AI-ready files: presentation only, no credentials.
+  "banner_enabled",
+  "banner_styles",
+  "banner_theme",
+  "banner_accent",
+  "banner_title",
+  "banner_tagline",
+  "banner_show_streak",
+  "banner_show_topics",
+  "ai_ready",
   // Party: a list of public repository references. It carries no credentials
   // and nothing about the people it names beyond what they already publish, so
   // it travels with the rest of the settings rather than being re-typed on the

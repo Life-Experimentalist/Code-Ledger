@@ -8,8 +8,62 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- GeeksForGeeks re-import is now a merge: stored problems are matched by normalised slug and have missing details filled from the profile (difficulty, tags, title, a real solve date over an import stamp) while code, notes and re-solve history are kept; new problems are added; ones GFG no longer lists are left alone. Counts are shown before anything changes. URL-variant duplicates (`x`, `x102404`, `x--102404`) can be merged, and their stale repo folders are cleared by the next sync. Slugs are read from any URL form (`/0`, `/1`, query, hash).
+- GeeksForGeeks date repair: finds records the old importer stamped with the import time (many sharing one second), previews them, and on confirmation sets the real GFG date or marks the solve date unknown. Runs from the GFG profile import button; `node dev/repair-gfg-dates.js <index.json>` does the same to a ledger file (dry run by default).
+- Coach tab: today's plan, problems due for a re-solve on an expanding schedule (1, 3, 7, 14, 30, 60, 120 days), gaps in the core topics, a warm-up mode after a long break, and a four-step hint ladder (nudge, approach, outline, solution) that only calls the AI when you ask for the next rung.
+- On the problem page, an accepted submission now shows a card: saved, "re-solve", current streak, and the AI review as soon as it is ready. Works on every supported site.
+- Portfolio embed: every ledger repo gets `embed/codeledger-embed.js` (`<codeledger-card>`), `embed/README.md` and `embed/example.html`, served from the Pages site with open CORS.
+- Bundled Inter and JetBrains Mono (SIL OFL) in `ui/fonts`; the UI used to name Inter without loading it.
+- README banners: five styles (hero, card, strip, difficulty bar, shields), five themes, custom accent, title and tagline, written as plain SVG under `banners/` and shown at the top of the ledger README. Settings → Gamification → README banners has a live preview and a "Design with AI" box. The model can only pick values from closed lists; its answer is sanitized and never interpolated as markup.
+- AI-ready ledger repos: every solve commit also writes `llms.txt`, `llms-full.txt`, `AGENTS.md`, `stats.json`, `problems.json` (metadata and raw URLs, no code), `robots.txt` and `sitemap.xml`, and the Pages site carries a no-JS `#ai-readable` section plus `rel=alternate` links, so an AI handed the site URL can read and extend it. Turn off with `ai_ready: false`.
+- `src/core/ai-pipeline.js`: one provider chain, timeout, fallback and error classification (`runAI`, `runAIJson`, `runAIText`).
+
+- `GET /api/auth/github/client` returns the OAuth client ID (public) for the org-access deep link.
+- **AtCoder** (beta): accepted submissions are committed from the submission detail page,
+  or from the "my submissions" list when a row turns AC. Rows already AC when the list
+  loads are never replayed. Problems are keyed by task id (`abc300_a`).
+- **CSES** (beta): accepted results on `/problemset/result/{id}` are committed once judging
+  is final and the submission is recent.
+- `src/core/lang-resolver.js`: language label to extension for sites that print a display
+  string rather than a judge id.
+
+### Changed
+
+- Advanced settings rebuilt into Sync, Fix my library, Privacy, Developer (hidden behind "Show developer tools") and Danger zone. Every item has a plain name, one line and one control. "Push to Repository" and "Force Commit Now" were the same operation and are now one "Push settings to GitHub"; "Metadata Refresh" and tag clean-up are one "Fix tags and details" that tidies offline first (new `core/metadata-tidy.js`) and then queues the background fetch; the AI audit row is greyed out, with the reason, when no AI provider is on. New "Commit my solves now". Pull, Clear cache, Rebuild and Factory reset now ask first, and Rebuild and Factory reset make you type a word.
+- "Complete setup" in the library now stays until every checklist step is done or skipped, instead of vanishing when a repo is linked. A linked repo that already holds solves marks "Import past solutions" and "Solve a problem" as done (`core/setup-state.js`).
+- AI review, chat, roadmap, metadata audit, solution merge and banner design all run through the shared AI pipeline instead of five hand-built provider chains. `BaseAIHandler.chat()` now sends `system` messages as instructions rather than as "Assistant:" turns, and the chat path's unreachable error branch is gone.
+
+- Re-solving a problem you already solved now counts: the earlier solve is kept in `solveHistory` instead of being overwritten, and a re-solve day keeps the streak alive even inside the 3-day points cooldown (it earns no extra points there).
+- OpenRouter defaults to the `openrouter/free` router, lists free models first from the live catalogue, and retries a failing `:free` model through the router. Free models are limited to 20 requests a minute and 50 a day (1000 a day after buying 10 credits), so the pipeline falls through to your next provider on 429.
+- Popup and library typography: one bundled type family, calmer button case and sizes.
+
 ### Fixed
 
+- The library page now follows settings changes made elsewhere (welcome-page setup, a second tab,
+  the service worker). Previously it read settings once at mount, so after the setup flow the
+  "Setup incomplete" banner stayed, the Git panel showed "?" for the account and "/repo" with no
+  owner. The repo wizard also now records the account name when linking a personal repository.
+- The repository picker's Owner dropdown now lists organizations. It needed the `read:org` scope
+  (now part of the default and private scopes) and also falls back to the owners of the
+  organization repositories the token can see. A "Don't see your organization?" helper links to
+  the OAuth app's page in GitHub settings, where organization access is granted, and re-reads the
+  list on return. Existing sign-ins show a "Grant organization access" button to upgrade.
+- "Link Existing Repository" detects CodeLedger repositories (the `codeledger` topic, or a root
+  `index.json` of CodeLedger's shape), lists them first and preselects one. The Git settings
+  auto-detect looked for the `code-ledger` topic while the wizard sets `codeledger`, so it never
+  matched a repo CodeLedger created.
+- Reloading the library no longer re-opens "Repository Connected": the one-shot `?openSetup=true`
+  is honoured once per tab session and skipped when a repository is already linked. The URL
+  `?tab=` was also being overwritten with `solutions` on first render.
+- GitHub repo selection: a repository created with GitHub's own "Add a README" box is no longer
+  rejected as "not empty" when linked; archived and read-only repositories are filtered from the
+  picker and refused with a clear message instead of failing at the first commit; and an account
+  whose login differs from the stored one only by letter case is no longer routed to
+  `/orgs/{you}/repos` (a 404).
+- Reconnecting GitHub no longer re-processes the previous, possibly expired, token when the
+  sign-in popup is closed without finishing, which raised a spurious "authentication failed" alert.
 - The GitHub Pages dashboard is now published with an empty `.nojekyll` at the repository
   root. On a "Deploy from a branch" Pages source, Jekyll ran over the solutions and a
   `{{` inside a problem README failed every deploy. Existing repositories get the file on

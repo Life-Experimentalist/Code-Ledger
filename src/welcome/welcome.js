@@ -15,6 +15,7 @@ import { openOrFocusTab } from "../lib/browser-compat.js";
 import { CONSTANTS } from "../core/constants.js";
 import { privacyTier } from "../core/privacy-disclosure.js";
 import { isGamificationActive } from "../core/feature-flags.js";
+import { evaluateSetup, readSkipped, writeSkipped } from "../core/setup-state.js";
 
 const dbg = createDebugger("WelcomePage");
 
@@ -94,20 +95,13 @@ function WelcomeApp() {
   const [checks, setChecks] = useState({ installed: true });
   const [gitUser, setGitUser] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [skipped, setSkipped] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem("cl_welcome_skipped") || "{}");
-    } catch {
-      return {};
-    }
-  });
+  const [skipped, setSkipped] = useState(() => readSkipped());
+  const [repoSolves, setRepoSolves] = useState(null);
 
   const skip = (id) => {
     const next = { ...skipped, [id]: true };
     setSkipped(next);
-    try {
-      localStorage.setItem("cl_welcome_skipped", JSON.stringify(next));
-    } catch {}
+    writeSkipped(next);
   };
 
   const load = useCallback(async () => {
@@ -117,26 +111,8 @@ function WelcomeApp() {
     ]);
     setSettings(s || {});
 
-    const newChecks = { installed: true };
-
-    const token = await Storage.getAuthToken("github").catch(() => null);
-    newChecks.github = !!token;
-    newChecks.repo = !!(s?.github_repo || s?.gitRepo);
-
-    // AI: any AI provider key is configured
-    const aiKeys = await Storage.getAIKeys().catch(() => null);
-    const hasAI =
-      aiKeys && Object.values(aiKeys).some((v) => (Array.isArray(v) ? v.some((k) => !!k) : !!v));
-    newChecks.ai = !!hasAI || !!skipped.ai;
-
-    newChecks.import = (problems || []).length > 0 || !!skipped.import;
-    newChecks.solve = (problems || []).length > 0 || !!skipped.solve;
-
-    try {
-      const committed = await Storage.getCommittedSlugLangs();
-      newChecks.solve = Object.keys(committed || {}).length > 0 || !!skipped.solve;
-    } catch {}
-
+    const { checks: newChecks, repoSolves: found, token } = await evaluateSetup(s, problems);
+    setRepoSolves(found);
     setChecks(newChecks);
 
     if (token) {
@@ -366,7 +342,11 @@ function WelcomeApp() {
                         >`
                       : ""}
                   </div>
-                  <p class="text-[11px] text-slate-600 mt-0.5">${step.desc}</p>
+                  <p class="text-[11px] text-slate-600 mt-0.5">
+                    ${repoSolves > 0 && (step.id === "import" || step.id === "solve")
+                      ? `Your repository already has ${repoSolves} solved problem${repoSolves === 1 ? "" : "s"}.`
+                      : step.desc}
+                  </p>
 
                   ${step.id === "ai" && !done
                     ? html`
