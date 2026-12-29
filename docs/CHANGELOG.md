@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- GeeksForGeeks date repair: finds records the old importer stamped with the import time (many sharing one second), previews them, and on confirmation sets the real GFG date or marks the solve date unknown. Runs from the GFG profile import button; `node dev/repair-gfg-dates.js <index.json>` does the same to a ledger file (dry run by default).
 - README banners: five styles (hero, card, strip, difficulty bar, shields), five themes, custom accent, title and tagline, written as plain SVG under `banners/` and shown at the top of the ledger README. Settings → Gamification → README banners has a live preview and a "Design with AI" box. The model can only pick values from closed lists; its answer is sanitized and never interpolated as markup.
 - AI-ready ledger repos: every solve commit also writes `llms.txt`, `llms-full.txt`, `AGENTS.md`, `stats.json`, `problems.json` (metadata and raw URLs, no code), `robots.txt` and `sitemap.xml`, and the Pages site carries a no-JS `#ai-readable` section plus `rel=alternate` links, so an AI handed the site URL can read and extend it. Turn off with `ai_ready: false`.
 - `src/core/ai-pipeline.js`: one provider chain, timeout, fallback and error classification (`runAI`, `runAIJson`, `runAIText`).

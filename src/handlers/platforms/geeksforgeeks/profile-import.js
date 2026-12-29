@@ -235,6 +235,25 @@ const EMPTY_MONTH_RUN = 18;
 const DATE_KEY_RE = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/;
 
 /**
+ * Find library records the old importer stamped with the import time and offer
+ * to correct them: real date where GFG published one, otherwise "unknown".
+ */
+async function offerDateRepair(solveDates, show) {
+  const send = (m) => new Promise((res) => runtime.sendMessage(m, (r) => res(r || {})));
+  const plan = await send({ type: "GFG_REPAIR_DATES", realDates: solveDates, apply: false });
+  if (!plan.ok || !plan.count) return;
+  const dated = plan.changes.filter((c) => c.to).length;
+  const ok = window.confirm(
+    `${plan.count} GeeksForGeeks solves carry the import time as their solve date.\n\n` +
+      `${dated} can get their real date; ${plan.count - dated} will be marked "date unknown" ` +
+      `(they still count for points, but not for streaks or the heatmap).\n\nFix them now?`,
+  );
+  if (!ok) return;
+  const done = await send({ type: "GFG_REPAIR_DATES", realDates: solveDates, apply: true });
+  show(done.ok ? `Fixed ${done.count} solve date(s).` : `Date repair failed: ${done.error}`);
+}
+
+/**
  * Pull `{slug: epochMs}` out of one month's response.
  *
  * Deliberately strict about what it recognises. A response whose shape does not
@@ -612,6 +631,10 @@ async function runProfileImport(makeProblemId, btn) {
       dbg.warn("solve date lookup failed:", e?.message);
       return {};
     });
+
+    // Records an older build stamped with the import time. Preview first, fix
+    // only on an explicit yes — it rewrites dates the user may have seen.
+    await offerDateRepair(solveDates, show);
 
     const undated = submissions.filter((s) => !solveDates[s.slug]).length;
     show(

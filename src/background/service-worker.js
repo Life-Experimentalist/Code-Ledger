@@ -9,6 +9,7 @@ import { storage as browserStorage, openOrFocusTab } from "../lib/browser-compat
 import { registry } from "../core/handler-registry.js";
 import { eventBus } from "../core/event-bus.js";
 import { Storage } from "../core/storage.js";
+import { planGfgDateRepair, applyGfgDateChange } from "../core/gfg-date-repair.js";
 import { withLock } from "../core/async-lock.js";
 import { getProblemCommitKey } from "../core/lang-utils.js";
 import { Telemetry } from "../core/telemetry.js";
@@ -4331,6 +4332,26 @@ try {
           dbg.error(`onMessage(BULK_IMPORT): failed:`, e?.message);
           sendResponse({ ok: false, error: e.message });
         });
+      return true;
+    }
+
+    if (msg && msg.type === "GFG_REPAIR_DATES") {
+      // Dry run unless `apply` is true. Only touches GFG records the planner
+      // flags as import-stamped; see core/gfg-date-repair.js.
+      (async () => {
+        const all = await Storage.getAllProblems();
+        const { changes, clusters } = planGfgDateRepair(all, msg.realDates || {});
+        if (msg.apply) {
+          const byId = new Map(all.map((p) => [p.id, p]));
+          for (const c of changes) {
+            await Storage.saveProblem(applyGfgDateChange(byId.get(c.id), c));
+          }
+          dbg.log(`onMessage(GFG_REPAIR_DATES): repaired ${changes.length} record(s)`);
+        }
+        return { ok: true, applied: !!msg.apply, count: changes.length, clusters, changes };
+      })()
+        .then(sendResponse)
+        .catch((e) => sendResponse({ ok: false, error: e.message }));
       return true;
     }
 

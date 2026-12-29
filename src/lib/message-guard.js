@@ -55,6 +55,7 @@
  *   GET_PROBLEMS_BY_IDS,
  *   BULK_IMPORT,
  *   DELETE_PROBLEM,
+ *   GFG_REPAIR_DATES,
  *   GFG_VERIFY_SWEEP,
  *   SYNC_PREVIEW               the profile importers, which run as content
  *                              scripts on the user's own profile pages
@@ -80,6 +81,7 @@ export const CONTENT_SCRIPT_ALLOWED = Object.freeze([
   "GET_PROBLEMS_BY_IDS",
   "GET_QUEUE_ITEMS",
   "GET_QUEUE_STATS",
+  "GFG_REPAIR_DATES",
   "GFG_VERIFY_SWEEP",
   "OPEN_LIBRARY",
   "PROCESS_REVIEW_QUEUE_NOW",
