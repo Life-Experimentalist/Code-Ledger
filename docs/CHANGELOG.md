@@ -21,6 +21,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The library page now follows settings changes made elsewhere (welcome-page setup, a second tab,
+  the service worker). Previously it read settings once at mount, so after the setup flow the
+  "Setup incomplete" banner stayed, the Git panel showed "?" for the account and "/repo" with no
+  owner. The repo wizard also now records the account name when linking a personal repository.
 - The repository picker's Owner dropdown now lists organizations. It needed the `read:org` scope
   (now part of the default and private scopes) and also falls back to the owners of the
   organization repositories the token can see. A "Don't see your organization?" helper links to

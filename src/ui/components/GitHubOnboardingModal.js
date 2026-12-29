@@ -428,6 +428,9 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
     await Storage.updateSettings({
       github_repo: repo,
       github_owner: !sameLogin(owner, username) ? owner : "",
+      // Without this the Git panel has no account name to show for a personal
+      // repo (owner is stored as "" when it is the user themselves).
+      ...(username ? { github_username: username } : {}),
     });
   };
 

@@ -520,6 +520,49 @@ function LibraryApp() {
     return () => chrome.storage.onChanged.removeListener(handleStorageAuth);
   }, [processOAuthToken]);
 
+  // Keep `settings` (and what is derived from it) in step with storage.
+  //
+  // `settings` is read once at mount. Everything that changes it from another
+  // context — the welcome page's setup flow, the onboarding modal in a second
+  // tab, the service worker, a sync from another device — wrote to storage and
+  // this page never heard: the banner kept saying "Setup incomplete", the Git
+  // panel showed "?" for the account and "/My-DSA-Life" for the repo, until a
+  // manual reload. The header looked right only because it reads its own copy
+  // (`gitUser`), which is why the page disagreed with itself.
+  useEffect(() => {
+    if (!chrome?.storage?.onChanged) return;
+    const onSettingsStorage = (changes, area) => {
+      if (area && area !== "local") return;
+      const change = changes[CONSTANTS.SK.SETTINGS];
+      if (!change?.newValue) return;
+      const next = change.newValue;
+      // github_token is injected for display and never stored — keep it.
+      setSettings((prev) => ({ ...next, github_token: prev?.github_token || "" }));
+      if (next.github_username) setGitUser(next.github_username);
+      if (next.github_avatar) setGitAvatar(next.github_avatar);
+      const hasRepo = !!(next.github_repo || next.gitRepo);
+      // Only complete when there is a token too: a linked repo with no sign-in
+      // is still an incomplete setup.
+      if (hasRepo) {
+        Storage.getAuthToken("github")
+          .then((t) => t && setSetupIncomplete(false))
+          .catch(() => {});
+      }
+    };
+    chrome.storage.onChanged.addListener(onSettingsStorage);
+    return () => chrome.storage.onChanged.removeListener(onSettingsStorage);
+  }, []);
+
+  // The account name the header shows (`gitUser`) comes from a live /user call;
+  // the settings copy can lag or be missing. Give the settings views the same
+  // answer so they cannot contradict the header. Memoized: panels key effects
+  // on this object, and a new one every render would re-run them forever.
+  const viewSettings = useMemo(
+    () =>
+      gitUser && !settings?.github_username ? { ...settings, github_username: gitUser } : settings,
+    [settings, gitUser],
+  );
+
   // Refresh problem list when service worker saves a new problem (e.g. auto-detected solve).
   useEffect(() => {
     if (!window.chrome?.runtime?.onMessage) return;
@@ -848,7 +891,7 @@ function LibraryApp() {
       />`;
     if (activeTab === "settings")
       return html`<${SettingsPageView}
-        settings=${settings}
+        settings=${viewSettings}
         onSettingsChange=${handleSettingsChange}
         onSetupRepo=${handleSetupRepo}
         onConnect=${triggerReauth}
