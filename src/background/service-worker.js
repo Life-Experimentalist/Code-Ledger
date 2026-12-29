@@ -10,7 +10,11 @@ import { registry } from "../core/handler-registry.js";
 import { eventBus } from "../core/event-bus.js";
 import { Storage } from "../core/storage.js";
 import { planGfgDateRepair, applyGfgDateChange } from "../core/gfg-date-repair.js";
-import { planGfgDuplicateMerge, mergeGfgDuplicates } from "../core/gfg-dedupe.js";
+import {
+  planGfgDuplicateMerge,
+  mergeGfgDuplicates,
+  planGfgIncomingMerge,
+} from "../core/gfg-dedupe.js";
 import { withLock } from "../core/async-lock.js";
 import { getProblemCommitKey } from "../core/lang-utils.js";
 import { Telemetry } from "../core/telemetry.js";
@@ -4424,6 +4428,29 @@ try {
           dbg.error(`onMessage(BULK_IMPORT): failed:`, e?.message);
           sendResponse({ ok: false, error: e.message });
         });
+      return true;
+    }
+
+    if (msg && msg.type === "GFG_MERGE_INCOMING") {
+      // Re-import support: fold profile records into what is stored, field by
+      // field. Dry run unless `apply`. Returns the records that are genuinely new.
+      (async () => {
+        const all = await Storage.getAllProblems();
+        const plan = planGfgIncomingMerge(all, Array.isArray(msg.problems) ? msg.problems : []);
+        if (msg.apply) {
+          for (const u of plan.updates) await Storage.saveProblem(u.record, { replace: true });
+        }
+        return {
+          ok: true,
+          applied: !!msg.apply,
+          update: plan.updates.length,
+          unchanged: plan.unchanged,
+          add: plan.added.length,
+          newSlugs: plan.added.map((p) => p.titleSlug),
+        };
+      })()
+        .then(sendResponse)
+        .catch((e) => sendResponse({ ok: false, error: e.message }));
       return true;
     }
 

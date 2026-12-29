@@ -99,6 +99,108 @@ export function mergeGfgDuplicates(keep, others) {
     out._solveDateUnknown = true;
     out.solveDateUnknown = true;
   }
+  // The duplicates' repo folders: handing their paths to the survivor makes the
+  // maintenance pass (which deletes any path a problem no longer writes) clear
+  // the stale folders on the next sync, as a normal commit.
+  const paths = [...new Set(all.flatMap((p) => p._committedPaths || []))];
+  if (paths.length) out._committedPaths = paths;
   out.manuallyEdited = all.some((p) => p.manuallyEdited);
   return out;
+}
+
+const DAY = 86_400_000;
+const empty = (v) =>
+  v == null ||
+  (typeof v === "string" && (!v.trim() || v === "Unknown")) ||
+  (Array.isArray(v) && !v.length);
+
+/**
+ * Fold a freshly imported profile record into the one already stored for the
+ * same problem. Field by field, whichever side has the detail wins; neither
+ * side's work is dropped:
+ *
+ * - text fields (code, title, difficulty, statement, review, topic, lang):
+ *   keep the existing value, fill from the import when it is missing/"Unknown"
+ * - tags: union
+ * - notes, methods, solve history, `_committedPaths`: untouched (import has none)
+ * - date: a real GFG date beats an import stamp or "unknown"; next to a real
+ *   existing solve it is kept as an earlier solve unless it is the same day.
+ *   An import never supplies "now" — `incoming.timestamp` is null when GFG
+ *   published no date, and null adds nothing.
+ *
+ * @returns {{ record: object, changed: boolean }}
+ */
+export function mergeIncomingGfg(existing, incoming) {
+  const out = { ...existing };
+  let changed = false;
+
+  for (const f of ["code", "title", "difficulty", "problemStatement", "aiReview", "topic"]) {
+    if (empty(out[f]) && !empty(incoming[f])) {
+      out[f] = incoming[f];
+      changed = true;
+    }
+  }
+  if ((empty(out.lang) || out.lang?.name === "Unknown") && incoming.lang?.name !== "Unknown") {
+    if (incoming.lang) {
+      out.lang = incoming.lang;
+      changed = true;
+    }
+  }
+  const tags = [...new Set([...(out.tags || []), ...(incoming.tags || [])])];
+  if (tags.length !== (out.tags || []).length) {
+    out.tags = tags;
+    changed = true;
+  }
+
+  const real = ms(incoming.timestamp);
+  if (!Number.isNaN(real) && real <= Date.now()) {
+    const imp = ms(existing.importedAt);
+    const cur = ms(existing.timestamp);
+    const curIsImportStamp =
+      !Number.isNaN(cur) && !Number.isNaN(imp) && Math.abs(cur - imp) < 5 * 60_000;
+    const all = [cur, ...(existing.solveHistory || []).map((h) => ms(h?.timestamp ?? h))].filter(
+      (n) => !Number.isNaN(n),
+    );
+    if (Number.isNaN(cur) || curIsImportStamp) {
+      const history = all.filter((n) => n !== cur);
+      const stamps = [...new Set([...history, real])].sort((a, b) => a - b);
+      out.timestamp = stamps[stamps.length - 1];
+      out.solveHistory = stamps.slice(0, -1);
+      delete out._solveDateUnknown;
+      delete out.solveDateUnknown;
+      changed = true;
+    } else if (!all.some((n) => Math.abs(n - real) < DAY)) {
+      const stamps = [...new Set([...all, real])].sort((a, b) => a - b);
+      out.timestamp = stamps[stamps.length - 1];
+      out.solveHistory = stamps.slice(0, -1);
+      changed = true;
+    }
+  }
+  return { record: out, changed };
+}
+
+/**
+ * Match incoming profile records to stored ones by identity key.
+ * @returns {{ updates: Array<{id:string, record:object}>, unchanged: number, added: object[] }}
+ */
+export function planGfgIncomingMerge(stored, incoming) {
+  const byKey = new Map();
+  for (const p of (stored || []).filter(isGfg)) {
+    const k = gfgIdentityKey(slugOf(p));
+    if (k && !byKey.has(k)) byKey.set(k, p);
+  }
+  const updates = [];
+  const added = [];
+  let unchanged = 0;
+  for (const inc of incoming || []) {
+    const hit = byKey.get(gfgIdentityKey(slugOf(inc)));
+    if (!hit) {
+      added.push(inc);
+      continue;
+    }
+    const { record, changed } = mergeIncomingGfg(hit, inc);
+    if (changed) updates.push({ id: hit.id, record });
+    else unchanged++;
+  }
+  return { updates, unchanged, added };
 }

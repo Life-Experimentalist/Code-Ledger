@@ -725,43 +725,33 @@ async function runProfileImport(makeProblemId, btn) {
       }
     }
 
-    const filteredProblems = [];
-    const idsToDelete = [];
-
-    for (const p of bulkProblems) {
-      const cleanSlug = cleanGfgSlugForComparison(p.titleSlug);
-      const existing = existingGfgCleanSlugs.get(cleanSlug);
-      if (existing) {
-        // If existing has code or was not imported from profile, skip
-        if (existing.code?.trim().length > 0 || !existing._importedFromProfile) {
-          continue;
-        }
-        // If existing is a legacy corrupt import, queue it for deletion and
-        // import the clean one. "Corrupt" means cleaning would change the slug
-        // — a modern canonical slug like `geeks-island--170646` contains "--"
-        // legitimately and is a fixed point of cleanGfgSlug, so a bare
-        // includes("--") check would delete a correct record here.
-        if (existing.titleSlug && cleanGfgSlug(existing.titleSlug) !== existing.titleSlug) {
-          idsToDelete.push(existing.id);
-          filteredProblems.push(p);
-        } else {
-          // Already clean in library, skip
-          continue;
-        }
-      } else {
-        filteredProblems.push(p);
+    // Re-import is a merge, not "skip what exists": every stored problem the
+    // profile also returns gets its missing details filled from the import
+    // (and its date from GFG if it only has an import stamp), and the stored
+    // work — code, notes, tags, re-solve history — is kept. Problems GFG no
+    // longer returns are left alone. Counts first; nothing changes without a yes.
+    const send = (m) => new Promise((res) => runtime.sendMessage(m, (r) => res(r || {})));
+    const preview = await send({
+      type: "GFG_MERGE_INCOMING",
+      problems: bulkProblems,
+      apply: false,
+    });
+    if (preview.ok) {
+      const go = window.confirm(
+        `Re-import preview:\n• ${preview.add} new problem(s) will be added\n` +
+          `• ${preview.update} existing problem(s) get missing details filled in\n` +
+          `• ${preview.unchanged} already complete\n\n` +
+          `Nothing stored is overwritten or removed. Continue?`,
+      );
+      if (!go) {
+        show("Import cancelled — nothing changed.");
+        btn.disabled = false;
+        return;
       }
+      await send({ type: "GFG_MERGE_INCOMING", problems: bulkProblems, apply: true });
     }
-
-    // Delete queued legacy problems
-    if (idsToDelete.length > 0) {
-      show(`Cleaning up ${idsToDelete.length} legacy GFG problem placeholders…`);
-      for (const id of idsToDelete) {
-        await new Promise((res) => {
-          runtime.sendMessage({ type: "DELETE_PROBLEM", id }, () => res());
-        }).catch(() => {});
-      }
-    }
+    const newSlugs = new Set(preview.ok ? preview.newSlugs : bulkProblems.map((p) => p.titleSlug));
+    const filteredProblems = bulkProblems.filter((p) => newSlugs.has(p.titleSlug));
     const skipped = bulkProblems.length - filteredProblems.length;
 
     if (filteredProblems.length === 0) {

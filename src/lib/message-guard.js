@@ -57,6 +57,7 @@
  *   DELETE_PROBLEM,
  *   GFG_REPAIR_DATES,
  *   GFG_MERGE_DUPLICATES,
+ *   GFG_MERGE_INCOMING,
  *   GFG_VERIFY_SWEEP,
  *   SYNC_PREVIEW               the profile importers, which run as content
  *                              scripts on the user's own profile pages
@@ -83,6 +84,7 @@ export const CONTENT_SCRIPT_ALLOWED = Object.freeze([
   "GET_QUEUE_ITEMS",
   "GET_QUEUE_STATS",
   "GFG_MERGE_DUPLICATES",
+  "GFG_MERGE_INCOMING",
   "GFG_REPAIR_DATES",
   "GFG_VERIFY_SWEEP",
   "OPEN_LIBRARY",

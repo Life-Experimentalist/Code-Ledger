@@ -64,3 +64,45 @@ describe("duplicate merge", () => {
     assert.equal(planGfgDuplicateMerge([a, rec("other")]).length, 0);
   });
 });
+
+describe("re-import merge", () => {
+  const NOW = Date.now();
+  test("fills missing details both ways, keeps stored work, never uses now", async () => {
+    const { mergeIncomingGfg, planGfgIncomingMerge } = await import("../src/core/gfg-dedupe.js");
+    const stored = rec("water-flow102404", {
+      code: "mine",
+      notes: "keep",
+      difficulty: "Unknown",
+      tags: ["Graph"],
+      timestamp: 1782298700927,
+      importedAt: 1782298700000,
+      _importedFromProfile: true,
+    });
+    const incoming = rec("water-flow--102404", {
+      difficulty: "Medium",
+      tags: ["DFS"],
+      code: "",
+      timestamp: Date.UTC(2025, 0, 5),
+    });
+    const { record, changed } = mergeIncomingGfg(stored, incoming);
+    assert.ok(changed);
+    assert.equal(record.code, "mine");
+    assert.equal(record.notes, "keep");
+    assert.equal(record.difficulty, "Medium");
+    assert.deepEqual(record.tags.sort(), ["DFS", "Graph"]);
+    assert.equal(record.timestamp, Date.UTC(2025, 0, 5));
+
+    const plan = planGfgIncomingMerge([stored], [incoming, rec("brand-new", { timestamp: null })]);
+    assert.equal(plan.updates.length, 1);
+    assert.equal(plan.added.length, 1);
+  });
+  test("undated import adds no date", async () => {
+    const { mergeIncomingGfg } = await import("../src/core/gfg-dedupe.js");
+    const { record } = mergeIncomingGfg(
+      rec("a1b2c3d4", { timestamp: 1700000000000 }),
+      rec("a1b2c3d4", { timestamp: null }),
+    );
+    assert.equal(record.timestamp, 1700000000000);
+    assert.ok(record.timestamp < NOW);
+  });
+});

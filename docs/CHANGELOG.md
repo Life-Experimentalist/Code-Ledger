@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- GeeksForGeeks re-import is now a merge: stored problems are matched by normalised slug and have missing details filled from the profile (difficulty, tags, title, a real solve date over an import stamp) while code, notes and re-solve history are kept; new problems are added; ones GFG no longer lists are left alone. Counts are shown before anything changes. URL-variant duplicates (`x`, `x102404`, `x--102404`) can be merged, and their stale repo folders are cleared by the next sync. Slugs are read from any URL form (`/0`, `/1`, query, hash).
 - GeeksForGeeks date repair: finds records the old importer stamped with the import time (many sharing one second), previews them, and on confirmation sets the real GFG date or marks the solve date unknown. Runs from the GFG profile import button; `node dev/repair-gfg-dates.js <index.json>` does the same to a ledger file (dry run by default).
 - Coach tab: today's plan, problems due for a re-solve on an expanding schedule (1, 3, 7, 14, 30, 60, 120 days), gaps in the core topics, a warm-up mode after a long break, and a four-step hint ladder (nudge, approach, outline, solution) that only calls the AI when you ask for the next rung.
 - On the problem page, an accepted submission now shows a card: saved, "re-solve", current streak, and the AI review as soon as it is ready. Works on every supported site.
