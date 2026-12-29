@@ -88,14 +88,24 @@ export class BaseAIHandler {
       lines.push(mcpContext);
     }
 
-    if (messages.length > 1) {
+    // System messages are instructions, not turns. The service worker sends its
+    // persona, skills and knowledge context as role:"system"; folding them into
+    // the transcript as "Assistant:" lines made the model read its own
+    // instructions as something it had already said.
+    const system = messages.filter((m) => m?.role === "system" && m.content);
+    const turns = messages.filter((m) => m?.role !== "system");
+    if (system.length) {
+      lines.push("\n" + system.map((m) => m.content).join("\n\n"));
+    }
+
+    if (turns.length > 1) {
       lines.push("\n---");
-      for (const msg of messages.slice(0, -1)) {
+      for (const msg of turns.slice(0, -1)) {
         lines.push(`${msg.role === "user" ? "User" : "Assistant"}: ${msg.content}`);
       }
     }
 
-    const last = messages[messages.length - 1];
+    const last = turns[turns.length - 1];
     if (last) {
       lines.push(`\nUser: ${last.content}\nAssistant:`);
     }

@@ -5,6 +5,8 @@
 
 import { registry } from "./handler-registry.js";
 import { getProfileContext } from "./behavior-profile.js";
+import { runAIText } from "./ai-pipeline.js";
+import { Storage } from "./storage.js";
 import { createDebugger } from "../lib/debug.js";
 
 const dbg = createDebugger("AIDeduplication");
@@ -92,7 +94,6 @@ export async function mergeSolutions(providerId, solutions = [], lang = null) {
   }
   dbg.log(`mergeSolutions(): merging ${solutions.length} solutions with ${providerId} in ${lang}`);
   try {
-    const prov = registry.getAIProvider(providerId);
     const promptParts = [];
     promptParts.push(
       `You are given ${solutions.length} solutions in ${lang || "the target language"}.`,
@@ -118,13 +119,16 @@ export async function mergeSolutions(providerId, solutions = [], lang = null) {
       promptParts.push("\n");
     });
     const prompt = promptParts.join("\n");
-    if (prov && typeof prov.review === "function") {
-      const merged = await prov.review(prompt, {
-        mergedFrom: solutions.length,
-        language: lang,
-      });
-      if (merged && typeof merged === "string") return merged.trim();
-    }
+    // The caller's chosen provider goes first, then the usual fallbacks, with
+    // the usual timeout — a merge used to give up on that provider's first error.
+    const settings = await Storage.getSettings().catch(() => ({}));
+    const { text } = await runAIText({
+      prompt,
+      settings: providerId ? { ...settings, aiProvider: providerId } : settings,
+      timeoutMs: 60_000,
+      label: "merge-solutions",
+    });
+    if (text) return text.trim();
   } catch (e) {
     dbg.warn("mergeSolutions failed:", e?.message || e);
   }

@@ -21,6 +21,7 @@
  */
 
 import { Storage } from "../../../core/storage.js";
+import { bannerSpecFromSettings, buildBannerFiles } from "../../../core/banner-svg.js";
 import { LAYOUT_VERSION } from "../../../core/path-builder.js";
 import { createDebugger } from "../../../lib/debug.js";
 import { decodeBase64Utf8 } from "../../../lib/base64.js";
@@ -351,6 +352,22 @@ async function _buildDynamicFiles(owner, repo, branch, token, settings, indexMet
       }
     } catch (_) {
       // Root unreadable: do not write blind, the next commit tries again.
+    }
+  }
+
+  // ── Banners: SVG files the README block above references ───────────────────
+  const bannerSpec = bannerSpecFromSettings(settings || {});
+  if (bannerSpec.enabled) {
+    try {
+      const { files } = buildBannerFiles(indexMeta?.stats || {}, bannerSpec, {
+        owner,
+        bestStreak: indexMeta?.bestStreak || 0,
+      });
+      for (const f of files) {
+        items.push({ path: f.path, mode: "100644", type: "blob", content: f.content });
+      }
+    } catch (e) {
+      dbg.warn(`_buildDynamicFiles(): banners skipped — ${e?.message || e}`);
     }
   }
 
@@ -705,6 +722,10 @@ async function _buildPagesContent(
     // Same counts the README shields are built from, so the two cannot disagree.
     stats: indexMeta?.stats || null,
     bestStreak: indexMeta?.bestStreak || 0,
+    // Baked into static markup so a reader without JavaScript — an AI
+    // assistant fetching the page, for one — sees real solves, not an empty shell.
+    recent: indexMeta?.problems || [],
+    topics: indexMeta?.stats?.byTopic || null,
     pagesUrl,
   });
 }

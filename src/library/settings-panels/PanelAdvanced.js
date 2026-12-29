@@ -4,6 +4,7 @@
  */
 
 import { h, useState, useEffect } from "../../vendor/preact-bundle.js";
+import { buildProviderChain, runAIText } from "../../core/ai-pipeline.js";
 import { htm } from "../../vendor/preact-bundle.js";
 const html = htm.bind(h);
 
@@ -37,21 +38,15 @@ export function PanelAdvanced({ settings, onSettingsChange }) {
   const startAudit = async () => {
     try {
       const activeSettings = await Storage.getSettings();
-      const primaryProviderId = activeSettings.aiProvider || "gemini";
-
-      const enabledKey = `${primaryProviderId}_enabled`;
-      if (activeSettings[enabledKey] === false) {
-        alert(
-          `The selected AI provider (${primaryProviderId}) is disabled. Please enable it in Settings -> AI.`,
-        );
+      // Same provider order, enabled/disabled filtering and fallback as every
+      // other AI feature — see core/ai-pipeline.js.
+      const chain = buildProviderChain(activeSettings);
+      if (chain.length === 0) {
+        alert("No AI provider is available. Enable one and add its key in Settings -> AI.");
         return;
       }
-
-      const provider = registry.getAIProvider(primaryProviderId);
-      if (!provider) {
-        alert(`AI Provider "${primaryProviderId}" is not available.`);
-        return;
-      }
+      // Only used to show remaining quota while the audit runs.
+      const provider = registry.getAIProvider(chain[0].id);
 
       setAuditProgress({ current: 0, total: problems.length, status: "Preparing problems..." });
 
@@ -67,7 +62,7 @@ export function PanelAdvanced({ settings, onSettingsChange }) {
         }
 
         const stats =
-          typeof provider.getRateLimitStats === "function" ? provider.getRateLimitStats() : null;
+          typeof provider?.getRateLimitStats === "function" ? provider.getRateLimitStats() : null;
         const limitStr =
           stats && stats.limit ? ` [Limits: ${stats.remaining}/${stats.limit} remaining]` : "";
 
@@ -113,14 +108,21 @@ Return ONLY a JSON array of objects representing suggestions where the current m
 
         while (retries > 0 && !success) {
           try {
-            responseText = await provider.review(prompt, { _rawPrompt: true });
+            responseText = (
+              await runAIText({
+                prompt,
+                settings: activeSettings,
+                timeoutMs: 90_000,
+                label: "metadata-audit",
+              })
+            ).text;
             success = true;
           } catch (err) {
             retries--;
             const isRateLimit =
               String(err?.message || "").includes("429") || String(err || "").includes("429");
             const errStats =
-              typeof provider.getRateLimitStats === "function"
+              typeof provider?.getRateLimitStats === "function"
                 ? provider.getRateLimitStats()
                 : null;
             const errLimitStr =

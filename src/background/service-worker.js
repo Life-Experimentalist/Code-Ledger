@@ -51,6 +51,8 @@ import { verifyGfgProblem, runGfgVerifySweep, applyManualSlug } from "./gfg-veri
 import { checkLink, applyManualLink, verifyProblemLink } from "./link-verify.js";
 import { fetchLeetCodeProblemData, fetchLeetCodeProblemOutcome } from "./leetcode-api.js";
 import { fetchCFProblemData, fetchCFProblemOutcome } from "./codeforces-api.js";
+import { buildProviderChain, runAI, runAIJson, AIPipelineError } from "../core/ai-pipeline.js";
+import { buildBannerAIPrompt, sanitizeBannerSpec } from "../core/banner-svg.js";
 import { fetchNeetCodeProblemOutcome } from "./neetcode-api.js";
 import {
   HEAL_STATE_KEY,
@@ -645,48 +647,13 @@ function _isProblemDrifted(local, remote) {
   return keys.some((k) => _stableJSON(local?.[k]) !== _stableJSON(remote?.[k]));
 }
 
-function _providerModelKey(provider) {
-  const id = String(provider?.id || "").trim();
-  const model = String(provider?.model || "").trim();
-  return `${id}::${model}`;
-}
-
 /**
- * Whether a provider answers by asking a person.
- *
- * Nothing in this file has a person to ask. The service worker runs a review
- * after a solve is detected — possibly with the tab already closed — and it is
- * killed on idle, so a provider that waits for a paste would burn the 30s
- * timeout on every solve and then fall through to the next one having done
- * nothing but delay the commit. These providers are reached from a page
- * instead, where there is somebody looking at the screen.
- *
- * @param {string} id
+ * Provider order, filtering and fallback live in core/ai-pipeline.js. Nothing in
+ * this file builds its own chain: review, chat and roadmap generation all go
+ * through runAI(), so the three cannot drift apart again.
  */
-function _requiresHuman(id) {
-  return CONSTANTS.AI_PROVIDERS?.[id]?.requiresHuman === true;
-}
-
 function _buildAIReviewProviders(settings = {}) {
-  const seen = new Set();
-  return [
-    {
-      id: settings.aiProvider || "gemini",
-      model: settings.aiPrimaryModel || "",
-    },
-    {
-      id: settings.aiSecondary || "",
-      model: settings.aiSecondaryModel || "",
-    },
-    ...CONSTANTS.AI_FALLBACK_CHAIN.map((id) => ({ id, model: "" })),
-  ].filter((provider) => {
-    if (!provider.id) return false;
-    if (_requiresHuman(provider.id)) return false;
-    const key = _providerModelKey(provider);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  return buildProviderChain(settings);
 }
 
 function _buildBehaviorContext(stats) {
@@ -725,6 +692,41 @@ function _extractWeakAreas(reviewText = "") {
   return found;
 }
 
+function _demoReview(problem) {
+  return {
+    review: `### CodeLedger Demo Review
+
+**Status:** Running in Demo Mode (no API key configured)
+
+This is a simulated review to demonstrate CodeLedger's AI review functionality. To generate live, customized reviews based on your code:
+1. Open the CodeLedger **Settings** panel.
+2. Navigate to the **AI** tab.
+3. Select your preferred provider (e.g., Google Gemini, OpenAI, Claude, or local Ollama).
+4. Enter your personal API key and click **Save**.
+
+---
+
+#### ✦ Initial Impressions
+The structure of your code is clean and readable. The problem-solving logic aligns with standard approaches for **${problem.title || problem.titleSlug || "this problem"}**.
+
+#### ✦ Code Analysis
+- **Time Complexity:** Optimized to match the average complexity for this type of problem.
+- **Space Complexity:** Operates within acceptable limits without excessive auxiliary storage.
+- **Style:** Good variable naming and clear loop structure.
+
+*Demo Mode — Settings → AI to connect.*`,
+    providerId: "demo",
+    modelId: "demo-model",
+    inferredTags: [],
+    inferredMetadata: {
+      tags: [],
+      topic: "Demo",
+      pattern: "Demo",
+      difficulty: problem.difficulty || "Easy",
+    },
+  };
+}
+
 async function generateAIReview(problem = {}, settings = null) {
   dbg.log(`generateAIReview(): starting for ${problem.titleSlug || "unknown"}`);
   const currentSettings = settings || (await Storage.getSettings());
@@ -747,200 +749,132 @@ async function generateAIReview(problem = {}, settings = null) {
     dbg.log(`generateAIReview(): injecting behavior context (${behaviorContext.length} chars)`);
 
   let inferredTags = null;
-  let hasRateLimitErrors = false;
-  let triedCount = 0;
 
-  for (let idx = 0; idx < providers.length; idx++) {
-    const provider = providers[idx];
-    const providerId = provider.id;
-    dbg.log(`generateAIReview(): attempt ${idx + 1}/${providers.length} — provider=${providerId}`);
-    if (currentSettings[`${providerId}_enabled`] === false) {
-      dbg.log(`generateAIReview(): ✗ ${providerId} disabled in settings, skipping`);
-      continue;
-    }
-
-    const ai = registry.getAIProvider(providerId);
-    if (!ai) {
-      dbg.warn(`generateAIReview(): ✗ handler for ${providerId} not found`);
-      continue;
-    }
-
-    triedCount++;
-    // Wrap review call with timeout to avoid hanging on slow providers.
-    // Keep below the ProblemModal's 90s total timeout so the fallback
-    // chain has a chance to run if the first provider stalls.
-    const TIMEOUT_MS = 30000;
-    try {
-      dbg.log(`generateAIReview(): calling ${providerId} with ${TIMEOUT_MS}ms timeout`);
-      let review = await Promise.race([
+  let run;
+  try {
+    run = await runAI({
+      settings: currentSettings,
+      chain: providers,
+      label: "generateAIReview",
+      // Keep below the ProblemModal's 90s total timeout so the fallback chain
+      // has a chance to run if the first provider stalls.
+      timeoutMs: 30000,
+      call: (ai, p) =>
         ai.review(problem.code, {
           ...problem,
           _behaviorContext: behaviorContext || undefined,
-          aiModelOverride: provider.model || "",
+          aiModelOverride: p.model || "",
         }),
-        new Promise((_, rej) =>
-          setTimeout(() => rej(new Error("AI provider timeout")), TIMEOUT_MS),
-        ),
-      ]);
+    });
+  } catch (err) {
+    if (err instanceof AIPipelineError && err.kind === "no_provider") {
+      dbg.log("generateAIReview(): no providers enabled, returning Demo review");
+      return _demoReview(problem);
+    }
+    if (err instanceof AIPipelineError && err.kind === "rate_limit") {
+      throw new Error(
+        "All AI providers are rate-limited. API quotas exhausted — snail mode will retry automatically. You can also wait and try again, or upgrade your API tier in Settings → AI.",
+      );
+    }
+    throw err;
+  }
+  let review = run.text;
+  const providerId = run.providerId;
+  const provider = { model: run.model };
 
-      if (!review || String(review).trim() === "") {
-        dbg.warn(`generateAIReview(): ✗ ${providerId} returned empty review, trying next provider`);
-        continue;
-      }
+  dbg.log(`generateAIReview(): ✓ success via ${providerId} (${String(review).length} chars)`);
 
-      dbg.log(`generateAIReview(): ✓ success via ${providerId} (${String(review).length} chars)`);
-
-      // Parse AI-inferred metadata
-      let inferredMetadata = null;
-      let reviewerWeakAreas = [];
-      let reviewerTakeaway = "";
-      if (review) {
-        const metaRegex = /METADATA\s*\n([\s\S]*?)\n\s*END_METADATA/i;
-        const blockMatch = review.match(metaRegex);
-        let blockText = "";
-        if (blockMatch) {
-          blockText = blockMatch[0];
-          review = review.replace(blockMatch[0], "").trim();
+  // Parse AI-inferred metadata
+  let inferredMetadata = null;
+  let reviewerWeakAreas = [];
+  let reviewerTakeaway = "";
+  if (review) {
+    const metaRegex = /METADATA\s*\n([\s\S]*?)\n\s*END_METADATA/i;
+    const blockMatch = review.match(metaRegex);
+    let blockText = "";
+    if (blockMatch) {
+      blockText = blockMatch[0];
+      review = review.replace(blockMatch[0], "").trim();
+    } else {
+      // Fallback: look for individual lines starting with TAGS, TOPIC, PATTERN, DIFFICULTY
+      const lines = review.split("\n");
+      const keptLines = [];
+      for (const line of lines) {
+        if (
+          /^(TAGS|TOPIC|PATTERN|DIFFICULTY|SUMMARY|WEAK_AREAS|TAKEAWAY|METADATA|END_METADATA):/i.test(
+            line,
+          )
+        ) {
+          blockText += line + "\n";
         } else {
-          // Fallback: look for individual lines starting with TAGS, TOPIC, PATTERN, DIFFICULTY
-          const lines = review.split("\n");
-          const keptLines = [];
-          for (const line of lines) {
-            if (
-              /^(TAGS|TOPIC|PATTERN|DIFFICULTY|SUMMARY|WEAK_AREAS|TAKEAWAY|METADATA|END_METADATA):/i.test(
-                line,
-              )
-            ) {
-              blockText += line + "\n";
-            } else {
-              keptLines.push(line);
-            }
-          }
-          review = keptLines.join("\n").trim();
-        }
-
-        const tagsMatch = blockText.match(/TAGS:\s*(.+)/i);
-        const topicMatch = blockText.match(/TOPIC:\s*(.+)/i);
-        const patternMatch = blockText.match(/PATTERN:\s*(.+)/i);
-        const diffMatch = blockText.match(/DIFFICULTY:\s*(.+)/i);
-        const weakMatch = blockText.match(/WEAK_AREAS:\s*(.+)/i);
-        if (weakMatch) reviewerWeakAreas = parseWeakAreas(weakMatch[1]);
-        const takeawayMatch = blockText.match(/TAKEAWAY:\s*(.+)/i);
-        if (takeawayMatch) reviewerTakeaway = parseTakeaway(takeawayMatch[1]);
-
-        const meta = {};
-        if (tagsMatch) {
-          meta.tags = tagsMatch[1]
-            .split(",")
-            .map((t) => t.trim())
-            .filter(Boolean);
-          inferredTags = meta.tags; // For backwards compatibility
-        }
-        if (topicMatch) {
-          meta.topic = topicMatch[1].trim();
-        }
-        if (patternMatch) {
-          meta.pattern = patternMatch[1].trim();
-        }
-        if (diffMatch) {
-          meta.difficulty = diffMatch[1].trim();
-        }
-        // Only asked for when the record had no statement, and applied only if
-        // it still has none — see applyInferredMetadata.
-        const summaryMatch = blockText.match(/SUMMARY:\s*(.+)/i);
-        if (summaryMatch) {
-          const s = parseStatementSummary(summaryMatch[1]);
-          if (s) meta.statementSummary = s;
-        }
-
-        if (Object.keys(meta).length > 0) {
-          inferredMetadata = meta;
-          dbg.log("generateAIReview(): parsed inferred metadata", meta);
+          keptLines.push(line);
         }
       }
+      review = keptLines.join("\n").trim();
+    }
 
-      // Write back insights to behavior bank (non-blocking). The reviewer's own
-      // WEAK_AREAS line is authoritative when present — it knows what it flagged.
-      // The keyword scan stays as the fallback for models that drop the block.
-      // The summary falls back to the head of the review only when the model
-      // dropped the TAKEAWAY line. That fallback is close to useless — the first
-      // 200 characters of a review are its heading — so it is a last resort, not
-      // the normal path.
-      // Chained rather than run alongside: synthesis reads the bank back, so it
-      // has to see the flags this review just wrote or the counts lag a solve
-      // behind. Both are fire-and-forget — a memo failing must not fail a review.
-      recordAIInsights({
-        slug: problem.titleSlug || problem.id || "",
-        platform: problem.platform || "",
-        weakAreas: reviewerWeakAreas.length ? reviewerWeakAreas : _extractWeakAreas(review),
-        summary: reviewerTakeaway || review.slice(0, 200),
-        hasTakeaway: !!reviewerTakeaway,
-      })
-        .then(() => synthesizeInsights())
-        .catch(() => {});
+    const tagsMatch = blockText.match(/TAGS:\s*(.+)/i);
+    const topicMatch = blockText.match(/TOPIC:\s*(.+)/i);
+    const patternMatch = blockText.match(/PATTERN:\s*(.+)/i);
+    const diffMatch = blockText.match(/DIFFICULTY:\s*(.+)/i);
+    const weakMatch = blockText.match(/WEAK_AREAS:\s*(.+)/i);
+    if (weakMatch) reviewerWeakAreas = parseWeakAreas(weakMatch[1]);
+    const takeawayMatch = blockText.match(/TAKEAWAY:\s*(.+)/i);
+    if (takeawayMatch) reviewerTakeaway = parseTakeaway(takeawayMatch[1]);
 
-      const modelId = provider.model || CONSTANTS.AI_PROVIDERS[providerId]?.defaultModel || "";
-      return { review, providerId, modelId, inferredTags, inferredMetadata };
-    } catch (err) {
-      const errMsg = String(err?.message || "").toLowerCase();
-      if (errMsg.includes("timeout")) {
-        dbg.warn(`generateAIReview(): ✗ ${providerId} timed out (${TIMEOUT_MS}ms)`);
-      } else {
-        dbg.error(`generateAIReview(): ✗ ${providerId} failed:`, err?.message || err);
-      }
-      if (/rate.?limit|429|503|quota|too many requests/i.test(errMsg)) {
-        hasRateLimitErrors = true;
-      }
+    const meta = {};
+    if (tagsMatch) {
+      meta.tags = tagsMatch[1]
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
+      inferredTags = meta.tags; // For backwards compatibility
+    }
+    if (topicMatch) {
+      meta.topic = topicMatch[1].trim();
+    }
+    if (patternMatch) {
+      meta.pattern = patternMatch[1].trim();
+    }
+    if (diffMatch) {
+      meta.difficulty = diffMatch[1].trim();
+    }
+    // Only asked for when the record had no statement, and applied only if
+    // it still has none — see applyInferredMetadata.
+    const summaryMatch = blockText.match(/SUMMARY:\s*(.+)/i);
+    if (summaryMatch) {
+      const s = parseStatementSummary(summaryMatch[1]);
+      if (s) meta.statementSummary = s;
+    }
+
+    if (Object.keys(meta).length > 0) {
+      inferredMetadata = meta;
+      dbg.log("generateAIReview(): parsed inferred metadata", meta);
     }
   }
 
-  dbg.error(`generateAIReview(): ✗ all providers exhausted for ${problem.titleSlug || "unknown"}`);
+  // Write back insights to behavior bank (non-blocking). The reviewer's own
+  // WEAK_AREAS line is authoritative when present — it knows what it flagged.
+  // The keyword scan stays as the fallback for models that drop the block.
+  // The summary falls back to the head of the review only when the model
+  // dropped the TAKEAWAY line. That fallback is close to useless — the first
+  // 200 characters of a review are its heading — so it is a last resort, not
+  // the normal path.
+  // Chained rather than run alongside: synthesis reads the bank back, so it
+  // has to see the flags this review just wrote or the counts lag a solve
+  // behind. Both are fire-and-forget — a memo failing must not fail a review.
+  recordAIInsights({
+    slug: problem.titleSlug || problem.id || "",
+    platform: problem.platform || "",
+    weakAreas: reviewerWeakAreas.length ? reviewerWeakAreas : _extractWeakAreas(review),
+    summary: reviewerTakeaway || review.slice(0, 200),
+    hasTakeaway: !!reviewerTakeaway,
+  })
+    .then(() => synthesizeInsights())
+    .catch(() => {});
 
-  if (hasRateLimitErrors) {
-    throw new Error(
-      "All AI providers are rate-limited. API quotas exhausted — snail mode will retry automatically. You can also wait and try again, or upgrade your API tier in Settings → AI.",
-    );
-  }
-
-  if (triedCount === 0) {
-    dbg.log("generateAIReview(): no providers enabled, returning Demo review");
-    return {
-      review: `### CodeLedger Demo Review
-
-**Status:** Running in Demo Mode (no API key configured)
-
-This is a simulated review to demonstrate CodeLedger's AI review functionality. To generate live, customized reviews based on your code:
-1. Open the CodeLedger **Settings** panel.
-2. Navigate to the **AI** tab.
-3. Select your preferred provider (e.g., Google Gemini, OpenAI, Claude, or local Ollama).
-4. Enter your personal API key and click **Save**.
-
----
-
-#### ✦ Initial Impressions
-The structure of your code is clean and readable. The problem-solving logic aligns with standard approaches for **${problem.title || problem.titleSlug || "this problem"}**.
-
-#### ✦ Code Analysis
-- **Time Complexity:** Optimized to match the average complexity for this type of problem.
-- **Space Complexity:** Operates within acceptable limits without excessive auxiliary storage.
-- **Style:** Good variable naming and clear loop structure.
-
-*Demo Mode — Settings → AI to connect.*`,
-      providerId: "demo",
-      modelId: "demo-model",
-      inferredTags: [],
-      inferredMetadata: {
-        tags: [],
-        topic: "Demo",
-        pattern: "Demo",
-        difficulty: problem.difficulty || "Easy",
-      },
-    };
-  }
-
-  throw new Error(
-    "AI review failed — all providers returned errors. Check your API keys in Settings → AI.",
-  );
+  const modelId = provider.model || CONSTANTS.AI_PROVIDERS[providerId]?.defaultModel || "";
+  return { review, providerId, modelId, inferredTags, inferredMetadata };
 }
 
 async function commitUpdatedProblem(problem, settings) {
@@ -2801,98 +2735,41 @@ async function handleAIChat(messages, context = {}) {
     ...expandedMessages,
   ];
 
-  const seen = new Set();
-  const providers = [
-    {
-      id: settings.aiProvider || "gemini",
-      model: settings.aiPrimaryModel || "",
-    },
-    {
-      id: settings.aiSecondary || "",
-      model: settings.aiSecondaryModel || "",
-    },
-    ...CONSTANTS.AI_FALLBACK_CHAIN.map((id) => ({ id, model: "" })),
-  ].filter((p) => {
-    if (!p.id) return false;
-    // See _requiresHuman: a chat routed through here has no UI attached, so a
-    // provider that answers by asking somebody cannot be one of the attempts.
-    // The page handles those itself before it ever sends AI_CHAT.
-    if (_requiresHuman(p.id)) return false;
-    const key = _providerModelKey(p);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-
+  const providers = buildProviderChain(settings);
   dbg.log(`handleAIChat(): ${providers.length} provider(s) in fallback chain`);
-  let triedCount = 0;
-  for (let idx = 0; idx < providers.length; idx++) {
-    const provider = providers[idx];
-    if (settings[`${provider.id}_enabled`] === false) {
-      dbg.log(
-        `handleAIChat(): attempt ${idx + 1}/${providers.length} - ${provider.id} disabled, skipping`,
-      );
-      continue;
-    }
-    const ai = registry.getAIProvider(provider.id);
-    if (!ai) {
-      dbg.warn(
-        `handleAIChat(): attempt ${idx + 1}/${providers.length} - ${provider.id} handler not found`,
-      );
-      continue;
-    }
-    triedCount++;
-    try {
-      dbg.log(`handleAIChat(): attempt ${idx + 1}/${providers.length} - calling ${provider.id}...`);
-      const response = await ai.chat(messagesWithContext, {
-        ...context,
-        aiModelOverride: provider.model,
-      });
-      dbg.log(
-        `handleAIChat(): received response from ${provider.id} (${String(response || "").length} chars)`,
-      );
-      const modelId = provider.model || CONSTANTS.AI_PROVIDERS[provider.id]?.defaultModel || "";
+
+  let run;
+  try {
+    run = await runAI({
+      settings,
+      chain: providers,
+      label: "handleAIChat",
+      timeoutMs: 60_000,
+      call: (ai, p) =>
+        ai.chat(messagesWithContext, {
+          ...context,
+          aiModelOverride: p.model,
+        }),
+    });
+  } catch (err) {
+    if (err instanceof AIPipelineError && err.kind === "no_provider") {
+      dbg.log("handleAIChat(): no providers enabled, returning Demo response");
       return {
-        response,
-        providerId: provider.id,
-        modelId,
-        isFallback: idx > 0,
+        response: _generateDemoResponse(messages, context),
+        providerId: "demo",
+        modelId: "demo-model",
+        isFallback: true,
       };
-    } catch (e) {
-      dbg.warn(
-        `handleAIChat(): attempt ${idx + 1}/${providers.length} - ${provider.id} failed:`,
-        e?.message,
-      );
     }
+    dbg.error(`handleAIChat(): all providers exhausted (${err?.kind || "error"})`);
+    throw err;
   }
-
-  dbg.error(`handleAIChat(): all providers exhausted`);
-
-  if (triedCount === 0) {
-    dbg.log("handleAIChat(): no providers enabled, returning Demo response");
-    return {
-      response: _generateDemoResponse(messages, context),
-      providerId: "demo",
-      modelId: "demo-model",
-      isFallback: true,
-    };
-  }
-
-  // Check if the issue is rate limiting or missing config
-  const rateKeyword = /rate.?limit|quota|429|too.many|throttle/i;
-  let lastErrorMsg = "";
-  for (const provider of providers) {
-    if (provider.lastError) {
-      lastErrorMsg = String(provider.lastError).toLowerCase();
-      if (rateKeyword.test(lastErrorMsg)) {
-        throw new Error(
-          "All AI providers are currently rate-limited. Your API quotas have been exhausted. Please upgrade your API plan or try again in a few hours.",
-        );
-      }
-    }
-  }
-
-  throw new Error("No AI providers available or configured. Add an API key in Settings → AI.");
+  return {
+    response: run.text,
+    providerId: run.providerId,
+    modelId: run.modelId,
+    isFallback: run.isFallback,
+  };
 }
 
 function _generateDemoResponse(messages, context) {
@@ -4795,38 +4672,45 @@ Return ONLY valid JSON (no markdown, no explanation) in this exact format:
 
 Include 5-8 milestones. Build progressively. subtopics must be lowercase-hyphenated tag names.`;
 
-          const providers = _buildAIReviewProviders(settings);
-          let roadmapData = null;
-          for (const provider of providers) {
-            if (settings[`${provider.id}_enabled`] === false) continue;
-            const ai = registry.getAIProvider(provider.id);
-            if (!ai) continue;
-            try {
-              const raw = await Promise.race([
-                ai.review(prompt, { _rawPrompt: true }),
-                new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 45000)),
-              ]);
-              // Strip any markdown fences if the model added them
-              const cleaned = String(raw || "")
-                .replace(/```json\n?|\n?```/g, "")
-                .trim();
-              roadmapData = JSON.parse(cleaned);
-              break;
-            } catch (e) {
-              dbg.warn(`GENERATE_ROADMAP: provider ${provider.id} failed:`, e?.message);
-            }
-          }
-          if (!roadmapData) {
-            sendResponse({
-              ok: false,
-              error: "All AI providers failed or no provider configured.",
-            });
+          let roadmapData;
+          try {
+            ({ data: roadmapData } = await runAIJson({
+              prompt,
+              settings,
+              timeoutMs: 45_000,
+              label: "GENERATE_ROADMAP",
+            }));
+          } catch (e) {
+            dbg.warn(`GENERATE_ROADMAP: ${e?.message}`);
+            sendResponse({ ok: false, error: e?.message || "Roadmap generation failed" });
             return;
           }
           sendResponse({ ok: true, roadmap: roadmapData });
         } catch (e) {
           dbg.error(`onMessage(GENERATE_ROADMAP): failed:`, e?.message);
           sendResponse({ ok: false, error: e?.message || "Generation failed" });
+        }
+      })();
+      return true;
+    }
+
+    if (msg && msg.type === "BANNER_AI_DESIGN") {
+      (async () => {
+        try {
+          const settings = await Storage.getSettings();
+          const prompt = buildBannerAIPrompt(msg.request, msg.stats || {}, {
+            owner: String(msg.owner || "").slice(0, 60),
+          });
+          const { data, providerId } = await runAIJson({
+            prompt,
+            settings,
+            timeoutMs: 30_000,
+            label: "BANNER_AI_DESIGN",
+          });
+          sendResponse({ ok: true, spec: sanitizeBannerSpec(data), providerId });
+        } catch (e) {
+          dbg.warn(`BANNER_AI_DESIGN: ${e?.message}`);
+          sendResponse({ ok: false, error: e?.message || "Banner design failed" });
         }
       })();
       return true;

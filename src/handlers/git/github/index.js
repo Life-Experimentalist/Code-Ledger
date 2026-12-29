@@ -22,6 +22,7 @@ import * as api from "./api-client.js";
 import { resolveRepoTopics, buildInfraFiles } from "./infra-builder.js";
 import { bestStreakFrom } from "./pages-template.js";
 import { buildTreeItems, buildCommitPayload } from "./commit-builder.js";
+import { buildAIReadyFiles } from "./ai-ready.js";
 import { createDebugger } from "../../../lib/debug.js";
 import { withLock } from "../../../core/async-lock.js";
 
@@ -383,6 +384,25 @@ export class GitHubHandler extends BaseGitHandler {
       treeItems.push(...infra.items);
       gamificationState = infra.gamification;
       dbg.log(`commit(): +${infra.items.length} infra file(s) (isNewRepo=${isNewRepo})`);
+
+      // llms.txt, AGENTS.md, problems.json, stats.json … derived from the
+      // index.json riding in this same commit, so they can never disagree with it.
+      // Best-effort: a malformed index must not cost the user their solve.
+      const indexFile = (files || []).find((f) => f?.path === "index.json" && f?.content);
+      if (indexFile && settings?.ai_ready !== false) {
+        try {
+          const aiFiles = buildAIReadyFiles(indexFile.content, {
+            owner,
+            repo: name,
+            pagesUrl: settings?.github_pages_url || "",
+            branch: BRANCH,
+          });
+          treeItems.push(...aiFiles);
+          dbg.log(`commit(): +${aiFiles.length} AI-readable file(s)`);
+        } catch (e) {
+          dbg.warn(`commit(): AI-readable files skipped: ${e?.message || e}`);
+        }
+      }
     }
 
     // ── Create tree → commit → update ref ────────────────────────────────

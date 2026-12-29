@@ -10,6 +10,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- README banners: five styles (hero, card, strip, difficulty bar, shields), five themes, custom accent, title and tagline, written as plain SVG under `banners/` and shown at the top of the ledger README. Settings → Gamification → README banners has a live preview and a "Design with AI" box. The model can only pick values from closed lists; its answer is sanitized and never interpolated as markup.
+- AI-ready ledger repos: every solve commit also writes `llms.txt`, `llms-full.txt`, `AGENTS.md`, `stats.json`, `problems.json` (metadata and raw URLs, no code), `robots.txt` and `sitemap.xml`, and the Pages site carries a no-JS `#ai-readable` section plus `rel=alternate` links, so an AI handed the site URL can read and extend it. Turn off with `ai_ready: false`.
+- `src/core/ai-pipeline.js`: one provider chain, timeout, fallback and error classification (`runAI`, `runAIJson`, `runAIText`).
+
 - `GET /api/auth/github/client` returns the OAuth client ID (public) for the org-access deep link.
 - **AtCoder** (beta): accepted submissions are committed from the submission detail page,
   or from the "my submissions" list when a row turns AC. Rows already AC when the list
@@ -18,6 +22,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is final and the submission is recent.
 - `src/core/lang-resolver.js`: language label to extension for sites that print a display
   string rather than a judge id.
+
+### Changed
+
+- AI review, chat, roadmap, metadata audit, solution merge and banner design all run through the shared AI pipeline instead of five hand-built provider chains. `BaseAIHandler.chat()` now sends `system` messages as instructions rather than as "Assistant:" turns, and the chat path's unreachable error branch is gone.
 
 ### Fixed
 
