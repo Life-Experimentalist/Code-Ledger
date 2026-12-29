@@ -92,3 +92,19 @@ describe("re-solve history", () => {
     assert.deepEqual(out.solveHistory, []);
   });
 });
+
+describe("reconcileGfgDatesFromRepo", () => {
+  const T = 1782298700927;
+  const local = [gfg("gfg-a", T), gfg("gfg-b", T), gfg("gfg-c", T), gfg("gfg-live", 1782265991000)];
+  test("local import stamps take the repo's corrected date or unknown", async () => {
+    const { reconcileGfgDatesFromRepo } = await import("../src/core/gfg-date-repair.js");
+    const remote = [
+      gfg("gfg-a", Date.UTC(2025, 0, 5)),
+      gfg("gfg-b", null, { solveDateUnknown: true }),
+    ];
+    const fixed = reconcileGfgDatesFromRepo(local, remote);
+    assert.deepEqual(fixed.map((p) => p.id).sort(), ["gfg-a", "gfg-b"]);
+    assert.equal(fixed.find((p) => p.id === "gfg-a").timestamp, Date.UTC(2025, 0, 5));
+    assert.equal(fixed.find((p) => p.id === "gfg-b").timestamp, null);
+  });
+});

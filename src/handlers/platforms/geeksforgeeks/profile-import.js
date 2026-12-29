@@ -235,6 +235,25 @@ const EMPTY_MONTH_RUN = 18;
 const DATE_KEY_RE = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/;
 
 /**
+ * Offer to fold records that are one problem under several URL spellings
+ * (`x`, `x102404`, `x--102404`) into one. Previews first; nothing changes
+ * without a yes.
+ */
+async function offerDuplicateMerge(show) {
+  const send = (m) => new Promise((res) => runtime.sendMessage(m, (r) => res(r || {})));
+  const plan = await send({ type: "GFG_MERGE_DUPLICATES", apply: false });
+  if (!plan.ok || !plan.count) return;
+  const removed = plan.plans.reduce((n, p) => n + p.remove.length, 0);
+  const ok = window.confirm(
+    `${plan.count} GeeksForGeeks problem(s) are stored more than once under different URL spellings ` +
+      `(${removed} extra record(s)).\n\nMerge each group into one record? Code, notes and every solve date are kept.`,
+  );
+  if (!ok) return;
+  const done = await send({ type: "GFG_MERGE_DUPLICATES", apply: true });
+  show(done.ok ? `Merged ${done.count} duplicate group(s).` : `Merge failed: ${done.error}`);
+}
+
+/**
  * Find library records the old importer stamped with the import time and offer
  * to correct them: real date where GFG published one, otherwise "unknown".
  */
@@ -635,6 +654,7 @@ async function runProfileImport(makeProblemId, btn) {
     // Records an older build stamped with the import time. Preview first, fix
     // only on an explicit yes — it rewrites dates the user may have seen.
     await offerDateRepair(solveDates, show);
+    await offerDuplicateMerge(show);
 
     const undated = submissions.filter((s) => !solveDates[s.slug]).length;
     show(

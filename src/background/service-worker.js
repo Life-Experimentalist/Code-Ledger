@@ -10,6 +10,7 @@ import { registry } from "../core/handler-registry.js";
 import { eventBus } from "../core/event-bus.js";
 import { Storage } from "../core/storage.js";
 import { planGfgDateRepair, applyGfgDateChange } from "../core/gfg-date-repair.js";
+import { planGfgDuplicateMerge, mergeGfgDuplicates } from "../core/gfg-dedupe.js";
 import { withLock } from "../core/async-lock.js";
 import { getProblemCommitKey } from "../core/lang-utils.js";
 import { Telemetry } from "../core/telemetry.js";
@@ -4423,6 +4424,30 @@ try {
           dbg.error(`onMessage(BULK_IMPORT): failed:`, e?.message);
           sendResponse({ ok: false, error: e.message });
         });
+      return true;
+    }
+
+    if (msg && msg.type === "GFG_MERGE_DUPLICATES") {
+      // Dry run unless `apply`. Folds URL-variant duplicates into one record.
+      (async () => {
+        const all = await Storage.getAllProblems();
+        const byId = new Map(all.map((p) => [p.id, p]));
+        const plans = planGfgDuplicateMerge(all);
+        if (msg.apply) {
+          for (const pl of plans) {
+            const merged = mergeGfgDuplicates(
+              byId.get(pl.keep),
+              pl.remove.map((id) => byId.get(id)),
+            );
+            await Storage.saveProblem(merged, { replace: true });
+            for (const id of pl.remove) await Storage.deleteProblem(id);
+          }
+          dbg.log(`onMessage(GFG_MERGE_DUPLICATES): merged ${plans.length} group(s)`);
+        }
+        return { ok: true, applied: !!msg.apply, count: plans.length, plans };
+      })()
+        .then(sendResponse)
+        .catch((e) => sendResponse({ ok: false, error: e.message }));
       return true;
     }
 

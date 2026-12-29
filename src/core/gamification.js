@@ -205,7 +205,7 @@ export function scoreEvents(problems, config = DEFAULT_CONFIG) {
       // points; it just does not belong to any calendar day. `day: null` keeps
       // it out of the streak, the daily buckets and the heatmap, all of which
       // key on the day, while the point total still counts it.
-      if (p._solveDateUnknown) {
+      if (p._solveDateUnknown || p.solveDateUnknown) {
         events.push({
           day: null,
           points: pointsFor(difficulty, { recall: false }),

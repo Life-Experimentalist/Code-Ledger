@@ -134,10 +134,42 @@ export function applyGfgDateChange(record, change) {
     next.timestamp = sorted[sorted.length - 1];
     next.solveHistory = sorted.slice(0, -1);
     delete next._solveDateUnknown;
+    delete next.solveDateUnknown;
   } else {
     next.timestamp = null;
+    // Both spellings: `_solveDateUnknown` is local bookkeeping and is stripped
+    // from index.json on import, so the repo needs the public one to say it.
     next._solveDateUnknown = true;
+    next.solveDateUnknown = true;
     if (Array.isArray(record.solveHistory)) next.solveHistory = [];
   }
   return next;
+}
+
+/**
+ * The repo's index.json is the source of truth for dates. Given this device's
+ * records and the repo's, work out which local GFG records still carry an
+ * import-time stamp that the repo has already corrected, and return the fixed
+ * records. A remote date is trusted only if the repo's own copy is not itself
+ * flagged as an import stamp; a remote with no date (null / `solveDateUnknown`)
+ * wins as "unknown".
+ *
+ * @param {Array<object>} local
+ * @param {Array<object>} remote
+ * @returns {Array<object>} corrected local records to save with `replace: true`
+ */
+export function reconcileGfgDatesFromRepo(local, remote) {
+  const remoteById = new Map((remote || []).map((p) => [p.id, p]));
+  const remoteBogus = new Set(planGfgDateRepair(remote || []).changes.map((c) => c.id));
+  const out = [];
+  for (const c of planGfgDateRepair(local).changes) {
+    const r = remoteById.get(c.id);
+    if (!r || remoteBogus.has(r.id)) continue;
+    const rec = local.find((p) => p.id === c.id);
+    const t = toMs(r.timestamp);
+    const unknown = Number.isNaN(t) && (r.timestamp == null || r.solveDateUnknown);
+    if (Number.isNaN(t) && !unknown) continue;
+    out.push(applyGfgDateChange(rec, { ...c, to: unknown ? null : t }));
+  }
+  return out;
 }
