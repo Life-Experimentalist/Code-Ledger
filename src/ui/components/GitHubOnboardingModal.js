@@ -4,6 +4,7 @@
  */
 
 import { h } from "../../vendor/preact-bundle.js";
+import { sameLogin, isStarterOnly, isWritableRepo } from "../../handlers/git/github/repo-utils.js";
 import { useState, useEffect, useRef } from "../../vendor/preact-bundle.js";
 import { htm } from "../../vendor/preact-bundle.js";
 import { Storage } from "../../core/storage.js";
@@ -300,7 +301,7 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
   const saveRepoConfig = async (owner, repo) => {
     await Storage.updateSettings({
       github_repo: repo,
-      github_owner: owner !== username ? owner : "",
+      github_owner: !sameLogin(owner, username) ? owner : "",
     });
   };
 
@@ -351,7 +352,7 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
     setReposLoading(true);
     setError("");
     try {
-      const isOrg = effectiveOwner !== username;
+      const isOrg = !sameLogin(effectiveOwner, username);
       const repos = [];
       let page = 1;
       while (repos.length < 300) {
@@ -363,8 +364,10 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
         if (batch.length < 100) break;
         page++;
       }
-      setUserRepos(repos);
-      if (repos.length > 0) setSelectedRepo(repos[0].name);
+      // Archived and read-only repositories would fail at the first commit.
+      const usable = repos.filter(isWritableRepo);
+      setUserRepos(usable);
+      if (usable.length > 0) setSelectedRepo(usable[0].name);
     } catch (e) {
       if (e.status === 401) {
         setTokenExpired(true);
@@ -391,7 +394,7 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
       if (nameCheck === "taken")
         throw new Error(`Repository "${cleanName}" already exists under ${selectedOwner}.`);
 
-      const isOrg = selectedOwner !== username;
+      const isOrg = !sameLogin(selectedOwner, username);
       setProgress("Creating repository…");
       let repoData;
       try {
@@ -499,9 +502,17 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
           );
         },
       );
+      if (!isWritableRepo(repoData)) {
+        throw new Error(
+          `CodeLedger can't commit to ${repoData.full_name}: it is archived or your account ` +
+            "doesn't have write access. Pick a repository you can push to.",
+        );
+      }
+      const starterOnly = isStarterOnly(contents);
       if (
         Array.isArray(contents) &&
         contents.length > 0 &&
+        !starterOnly &&
         !contents.some((f) => f.name === "index.json")
       ) {
         throw new Error(
@@ -515,7 +526,7 @@ export function GitHubOnboardingModal({ isOpen, onComplete, username, token }) {
       // a validated repository unlinked.
       await saveRepoConfig(repoData.owner.login, repoData.name);
 
-      if (!Array.isArray(contents) || contents.length === 0) {
+      if (!Array.isArray(contents) || contents.length === 0 || starterOnly) {
         // An empty repo linked here gets exactly what an empty repo created
         // here gets. It used to get less: these two ran unguarded, so a failure
         // in either aborted the whole link, and Pages was never enabled at all —

@@ -623,6 +623,9 @@ function LibraryApp() {
     const authUrl = `${CONSTANTS.URLS.AUTH_WORKER}/auth/github`;
     dbg.log(`triggerReauth(): opening OAuth popup → ${authUrl}`);
     setReauthBusy(true);
+    // Remember what is stored now, so a popup that is closed without finishing
+    // sign-in cannot hand the old (possibly expired) token back as if it were new.
+    const previous = Storage.getAuthToken("github").catch(() => "");
     const popup = window.open(authUrl, "OAuth", "width=600,height=700");
     if (!popup) {
       setReauthBusy(false);
@@ -649,9 +652,9 @@ function LibraryApp() {
         // retry loop so we still catch the token without needing onChanged to fire.
         let attempts = 0;
         const checkToken = setInterval(() => {
-          Storage.getAuthToken("github")
-            .then((t) => {
-              if (t) {
+          Promise.all([Storage.getAuthToken("github"), previous])
+            .then(([t, before]) => {
+              if (t && t !== before) {
                 clearInterval(checkToken);
                 dbg.log(`triggerReauth(): token found in storage — processing`);
                 processOAuthToken(t, "github").catch((e) =>

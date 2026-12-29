@@ -20,6 +20,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- GitHub repo selection: a repository created with GitHub's own "Add a README" box is no longer
+  rejected as "not empty" when linked; archived and read-only repositories are filtered from the
+  picker and refused with a clear message instead of failing at the first commit; and an account
+  whose login differs from the stored one only by letter case is no longer routed to
+  `/orgs/{you}/repos` (a 404).
+- Reconnecting GitHub no longer re-processes the previous, possibly expired, token when the
+  sign-in popup is closed without finishing, which raised a spurious "authentication failed" alert.
 - The GitHub Pages dashboard is now published with an empty `.nojekyll` at the repository
   root. On a "Deploy from a branch" Pages source, Jekyll ran over the solutions and a
   `{{` inside a problem README failed every deploy. Existing repositories get the file on
