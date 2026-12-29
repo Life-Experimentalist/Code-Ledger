@@ -138,3 +138,15 @@ describe("banner wiring", () => {
     assert.ok(on.includes("banners/hero.svg"));
   });
 });
+
+describe("sanitizer hardening", () => {
+  test("inherited property names are not accepted as themes or styles", () => {
+    const s = sanitizeBannerSpec({
+      theme: "constructor",
+      styles: ["toString", "hero"],
+      title: "x](https://e)![",
+    });
+    assert.equal(s.theme, "dark");
+    assert.deepEqual(s.styles, ["hero"]);
+  });
+});

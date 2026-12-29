@@ -11,6 +11,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - GeeksForGeeks date repair: finds records the old importer stamped with the import time (many sharing one second), previews them, and on confirmation sets the real GFG date or marks the solve date unknown. Runs from the GFG profile import button; `node dev/repair-gfg-dates.js <index.json>` does the same to a ledger file (dry run by default).
+- Coach tab: today's plan, problems due for a re-solve on an expanding schedule (1, 3, 7, 14, 30, 60, 120 days), gaps in the core topics, a warm-up mode after a long break, and a four-step hint ladder (nudge, approach, outline, solution) that only calls the AI when you ask for the next rung.
+- On the problem page, an accepted submission now shows a card: saved, "re-solve", current streak, and the AI review as soon as it is ready. Works on every supported site.
+- Portfolio embed: every ledger repo gets `embed/codeledger-embed.js` (`<codeledger-card>`), `embed/README.md` and `embed/example.html`, served from the Pages site with open CORS.
+- Bundled Inter and JetBrains Mono (SIL OFL) in `ui/fonts`; the UI used to name Inter without loading it.
 - README banners: five styles (hero, card, strip, difficulty bar, shields), five themes, custom accent, title and tagline, written as plain SVG under `banners/` and shown at the top of the ledger README. Settings → Gamification → README banners has a live preview and a "Design with AI" box. The model can only pick values from closed lists; its answer is sanitized and never interpolated as markup.
 - AI-ready ledger repos: every solve commit also writes `llms.txt`, `llms-full.txt`, `AGENTS.md`, `stats.json`, `problems.json` (metadata and raw URLs, no code), `robots.txt` and `sitemap.xml`, and the Pages site carries a no-JS `#ai-readable` section plus `rel=alternate` links, so an AI handed the site URL can read and extend it. Turn off with `ai_ready: false`.
 - `src/core/ai-pipeline.js`: one provider chain, timeout, fallback and error classification (`runAI`, `runAIJson`, `runAIText`).
@@ -27,6 +31,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - AI review, chat, roadmap, metadata audit, solution merge and banner design all run through the shared AI pipeline instead of five hand-built provider chains. `BaseAIHandler.chat()` now sends `system` messages as instructions rather than as "Assistant:" turns, and the chat path's unreachable error branch is gone.
+
+- Re-solving a problem you already solved now counts: the earlier solve is kept in `solveHistory` instead of being overwritten, and a re-solve day keeps the streak alive even inside the 3-day points cooldown (it earns no extra points there).
+- OpenRouter defaults to the `openrouter/free` router, lists free models first from the live catalogue, and retries a failing `:free` model through the router. Free models are limited to 20 requests a minute and 50 a day (1000 a day after buying 10 credits), so the pipeline falls through to your next provider on 429.
+- Popup and library typography: one bundled type family, calmer button case and sizes.
 
 ### Fixed
 

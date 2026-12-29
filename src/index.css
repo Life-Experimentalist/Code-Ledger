@@ -5,6 +5,17 @@
 
 @import "tailwindcss";
 
+/* One type system everywhere. Inter for the interface, JetBrains Mono for code;
+   both are bundled (ui/styles/fonts.css), so the look no longer depends on
+   whatever the operating system happens to have. */
+@theme {
+  --font-sans:
+    "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
@@ -16,6 +27,40 @@
      white-on-white OS default. */
   select {
     color-scheme: dark;
+  }
+
+  /* Type: one family, a real size and a calm rhythm. The old build named Inter
+     but never loaded it, so every machine drew something different. */
+  html {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    letter-spacing: -0.006em;
+    font-feature-settings:
+      "cv11" 1,
+      "ss03" 1;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+  }
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
+    font-feature-settings: "calt" 1;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+    letter-spacing: inherit;
   }
 
   select option,

@@ -23,6 +23,8 @@
  * commit, so they cannot disagree with it.
  */
 
+import { buildEmbedFiles } from "./portfolio-embed.js";
+
 import { problemDir } from "../../../core/path-builder.js";
 
 /** Catalog rows written to problems.json / llms-full.txt before truncating. */
@@ -343,10 +345,13 @@ export function buildAIReadyFiles(indexJson, ctx) {
   };
   const sitemap = buildSitemapXml(c);
   if (sitemap) files["sitemap.xml"] = sitemap;
-  return Object.entries(files).map(([path, content]) => ({
-    path,
-    mode: "100644",
-    type: "blob",
-    content,
-  }));
+  return [
+    ...Object.entries(files).map(([path, content]) => ({
+      path,
+      mode: "100644",
+      type: "blob",
+      content,
+    })),
+    ...buildEmbedFiles(c),
+  ];
 }

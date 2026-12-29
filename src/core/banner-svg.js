@@ -77,12 +77,15 @@ function cleanText(v, max) {
 export function sanitizeBannerSpec(raw) {
   const r = raw && typeof raw === "object" ? /** @type {any} */ (raw) : {};
   const styles = (Array.isArray(r.styles) ? r.styles : DEFAULT_BANNER_SPEC.styles).filter(
-    (s, i, a) => typeof s === "string" && s in BANNER_STYLES && a.indexOf(s) === i,
+    (s, i, a) => typeof s === "string" && Object.hasOwn(BANNER_STYLES, s) && a.indexOf(s) === i,
   );
   return {
     enabled: r.enabled === true,
     styles: styles.length ? styles : [...DEFAULT_BANNER_SPEC.styles],
-    theme: r.theme in BANNER_THEMES ? r.theme : DEFAULT_BANNER_SPEC.theme,
+    theme:
+      typeof r.theme === "string" && Object.hasOwn(BANNER_THEMES, r.theme)
+        ? r.theme
+        : DEFAULT_BANNER_SPEC.theme,
     accent:
       typeof r.accent === "string" && HEX.test(r.accent)
         ? r.accent.toLowerCase()
@@ -336,7 +339,7 @@ export function buildBannerFiles(stats, specIn, ctx = {}) {
     const def = BANNER_STYLES[id];
     const path = `${BANNER_DIR}/${def.file}`;
     files.push({ path, content: renderBanner(id, stats, spec, ctx) });
-    const alt = `${spec.title || "DSA ledger"} — ${id}`;
+    const alt = `${spec.title || "DSA ledger"} — ${id}`.replace(/[\[\]()]/g, " ");
     md.push(
       id === "shields"
         ? `![${alt}](${path})`

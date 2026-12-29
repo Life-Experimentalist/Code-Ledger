@@ -93,7 +93,15 @@ const LISTING_QUIRKS = {
     sort: (a, b) => b.id.localeCompare(a.id),
   },
   openai: { sort: (a, b) => a.id.localeCompare(b.id) },
-  openrouter: { sort: (a, b) => a.id.localeCompare(b.id) },
+  // Free models first, and the free-models router above them: the ids come from
+  // the live listing, never from a list baked in here, because the free roster
+  // changes every few weeks and a stale id is a 404.
+  openrouter: {
+    sort: (a, b) => {
+      const rank = (id) => (id === "openrouter/free" ? 0 : id.endsWith(":free") ? 1 : 2);
+      return rank(a.id) - rank(b.id) || a.id.localeCompare(b.id);
+    },
+  },
 };
 
 /**

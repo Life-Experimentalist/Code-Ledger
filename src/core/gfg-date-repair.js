@@ -40,77 +40,104 @@ function slugOf(p) {
     .replace(/[^a-z0-9]/g, "");
 }
 
+const stampsOf = (p) => [
+  toMs(p.timestamp),
+  ...(Array.isArray(p.solveHistory) ? p.solveHistory : []).map((h) => toMs(h?.timestamp ?? h)),
+];
+
 /**
  * Work out what the repair would change. Does not mutate its input.
  *
+ * Re-solves keep older solves in `solveHistory` (Storage.saveProblem folds the
+ * previous `timestamp` into it), so an import stamp can sit there rather than in
+ * `timestamp`; both places are checked, and only the import stamp is removed —
+ * real re-solve times are left alone.
+ *
  * @param {Array<object>} problems every record (non-GFG ones are ignored)
  * @param {Record<string, number>} [realDates] `{slug: epochMs}` from GFG's
- *   submissions endpoint, if the caller could fetch it. Slugs are matched
- *   after the same normalisation the importer applies.
- * @returns {{ changes: Array<{id:string,title:string,from:number,to:number|null,source:"gfg"|"unknown"}>,
+ *   submissions endpoint, if the caller could fetch it.
+ * @returns {{ changes: Array<{id:string,title:string,from:number,bogus:number[],to:number|null,source:"gfg"|"unknown"}>,
  *            clusters: Array<{at:number,size:number}> }}
  */
 export function planGfgDateRepair(problems, realDates = {}) {
   const gfg = (problems || []).filter(isGfg);
 
+  // second -> records holding a stamp in that second (timestamp or history)
   const bySecond = new Map();
   for (const p of gfg) {
-    const ms = toMs(p.timestamp);
-    if (Number.isNaN(ms)) continue;
-    const sec = Math.floor(ms / 1000);
-    (bySecond.get(sec) ?? bySecond.set(sec, []).get(sec)).push(p);
+    const secs = new Set(
+      stampsOf(p)
+        .filter((m) => !Number.isNaN(m))
+        .map((m) => Math.floor(m / 1000)),
+    );
+    for (const sec of secs) (bySecond.get(sec) ?? bySecond.set(sec, []).get(sec)).push(p);
   }
 
   const dates = new Map(Object.entries(realDates).map(([s, ms]) => [slugOf({ titleSlug: s }), ms]));
-  const changes = [];
   const clusters = [];
-  const seen = new Set();
+  const clusterSecs = new Set();
+  for (const [sec, group] of bySecond) {
+    if (group.length < MIN_CLUSTER) continue;
+    clusters.push({ at: sec * 1000, size: group.length });
+    clusterSecs.add(sec);
+  }
 
-  const flag = (p, ms) => {
-    if (seen.has(p.id)) return;
-    seen.add(p.id);
+  const changes = [];
+  for (const p of gfg) {
+    const imp = toMs(p.importedAt);
+    const bogus = [
+      ...new Set(
+        stampsOf(p).filter((m) => {
+          if (Number.isNaN(m)) return false;
+          if (clusterSecs.has(Math.floor(m / 1000))) return true;
+          return (
+            !!p._importedFromProfile && !Number.isNaN(imp) && Math.abs(m - imp) <= IMPORT_WINDOW_MS
+          );
+        }),
+      ),
+    ];
+    if (!bogus.length) continue;
     const real = dates.get(slugOf(p));
     const usable = Number.isFinite(real) && real > 0 && real <= Date.now();
     changes.push({
       id: p.id,
       title: p.title || p.titleSlug || p.id,
-      from: ms,
+      from: bogus[0],
+      bogus,
       to: usable ? real : null,
       source: usable ? "gfg" : "unknown",
     });
-  };
-
-  for (const [sec, group] of bySecond) {
-    if (group.length < MIN_CLUSTER) continue;
-    clusters.push({ at: sec * 1000, size: group.length });
-    for (const p of group) flag(p, toMs(p.timestamp));
   }
-
-  // Older or smaller imports: the record itself says when it was imported.
-  for (const p of gfg) {
-    const ms = toMs(p.timestamp);
-    const imp = toMs(p.importedAt);
-    if (p._importedFromProfile && !Number.isNaN(ms) && !Number.isNaN(imp)) {
-      if (Math.abs(ms - imp) <= IMPORT_WINDOW_MS) flag(p, ms);
-    }
-  }
-
   return { changes, clusters };
 }
 
 /**
  * Apply one planned change to a record, returning a new record.
- * `to: null` marks the solve date unknown — the shape gamification.js already
- * counts for points but keeps off the calendar. The bogus stamp is also removed
- * from `solveHistory` so it cannot come back through the re-solve path.
+ *
+ * Import stamps are dropped from `timestamp` and `solveHistory`; the real GFG
+ * date, if any, is added as a solve. Whatever genuine solves remain stay, the
+ * newest becoming `timestamp`. If nothing is left the solve date is unknown —
+ * `timestamp: null` with `_solveDateUnknown`, which gamification.js counts for
+ * points but keeps off the calendar, streak and heatmap. Never "now".
+ *
+ * The result must be saved with `Storage.saveProblem(rec, { replace: true })`:
+ * the normal save path merges the old `timestamp` back into `solveHistory`.
  */
 export function applyGfgDateChange(record, change) {
-  const bogus = toMs(change.from);
-  const history = Array.isArray(record.solveHistory)
-    ? record.solveHistory.filter((h) => toMs(h?.timestamp ?? h) !== bogus)
-    : record.solveHistory;
-  const next = { ...record, timestamp: change.to, _solveDateUnknown: change.to == null };
-  if (history !== undefined) next.solveHistory = history;
-  if (change.to != null) delete next._solveDateUnknown;
+  const bogus = new Set((change.bogus || [change.from]).map(toMs));
+  const kept = stampsOf(record).filter((m) => !Number.isNaN(m) && !bogus.has(m));
+  if (change.to != null) kept.push(toMs(change.to));
+  const sorted = [...new Set(kept)].sort((a, b) => a - b);
+
+  const next = { ...record };
+  if (sorted.length) {
+    next.timestamp = sorted[sorted.length - 1];
+    next.solveHistory = sorted.slice(0, -1);
+    delete next._solveDateUnknown;
+  } else {
+    next.timestamp = null;
+    next._solveDateUnknown = true;
+    if (Array.isArray(record.solveHistory)) next.solveHistory = [];
+  }
   return next;
 }

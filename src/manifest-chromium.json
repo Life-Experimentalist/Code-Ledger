@@ -115,6 +115,7 @@
                 "content/*",
                 "ui/floating-ai.js",
                 "ui/floating-timer.js",
+                "ui/solve-review-card.js",
                 "ui/manual-exchange.js",
                 "ui/components/AIMarkdownRenderer.js"
             ],

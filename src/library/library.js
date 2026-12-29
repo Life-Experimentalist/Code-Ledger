@@ -21,6 +21,7 @@ import { GraphView } from "./views/GraphView.js";
 import { SettingsPageView } from "./views/SettingsPageView.js";
 import { CanonicalView } from "./views/CanonicalView.js";
 import { AIChatsView } from "./views/AIChatsView.js";
+import { CoachView } from "./views/CoachView.js";
 import { BehaviourBankView } from "./views/BehaviourBankView.js";
 import { PartyView } from "./views/PartyView.js";
 import { isAIActive, isGamificationActive } from "/core/feature-flags.js";
@@ -331,6 +332,7 @@ function LibraryApp() {
       "graph",
       "ai-chats",
       "behaviour-bank",
+      "coach",
       "canonical",
       "party",
       "settings",
@@ -764,6 +766,7 @@ function LibraryApp() {
 
   const navItems = [
     { id: "solutions", label: "Solutions", icon: "💡" },
+    { id: "coach", label: "Coach", icon: "🧭" },
     { id: "analytics", label: "Analytics", icon: "📈" },
     { id: "graph", label: "Graph", icon: "🔗" },
     // Same reasoning as Party below: with no provider switched on there is
@@ -880,6 +883,7 @@ function LibraryApp() {
         settings=${settings}
         onSettingsChange=${handleSettingsChange}
       />`;
+    if (activeTab === "coach") return html`<${CoachView} problems=${enrichedProblems} />`;
     if (activeTab === "behaviour-bank")
       return html`<${BehaviourBankView} problems=${enrichedProblems} onNavigate=${setActiveTab} />`;
     if (activeTab === "canonical") return html`<${CanonicalView} problems=${enrichedProblems} />`;

@@ -54,3 +54,41 @@ describe("planGfgDateRepair", () => {
     assert.equal(fixed[0]._solveDateUnknown, true);
   });
 });
+
+describe("re-solve history", () => {
+  const T = 1782298700927;
+  const real = 1782400000000;
+  const base = [gfg("gfg-a", T), gfg("gfg-b", T), gfg("gfg-c", T)];
+
+  test("import stamp sitting in solveHistory is removed, real re-solve kept", () => {
+    const resolved = gfg("gfg-r", real, { solveHistory: [T] });
+    const { changes } = planGfgDateRepair([...base, resolved]);
+    const c = changes.find((x) => x.id === "gfg-r");
+    assert.deepEqual(c.bogus, [T]);
+    const out = applyGfgDateChange(resolved, c);
+    assert.equal(out.timestamp, real);
+    assert.deepEqual(out.solveHistory, []);
+    assert.equal(out._solveDateUnknown, undefined);
+  });
+
+  test("real GFG date older than the re-solve goes into history", () => {
+    const resolved = gfg("gfg-r", real, { solveHistory: [T] });
+    const { changes } = planGfgDateRepair([...base, resolved], { r: Date.UTC(2025, 0, 5) });
+    const out = applyGfgDateChange(
+      resolved,
+      changes.find((x) => x.id === "gfg-r"),
+    );
+    assert.equal(out.timestamp, real);
+    assert.deepEqual(out.solveHistory, [Date.UTC(2025, 0, 5)]);
+  });
+
+  test("real date replaces the import stamp as timestamp", () => {
+    const { changes } = planGfgDateRepair(base, { a: Date.UTC(2025, 0, 5) });
+    const out = applyGfgDateChange(
+      base[0],
+      changes.find((x) => x.id === "gfg-a"),
+    );
+    assert.equal(out.timestamp, Date.UTC(2025, 0, 5));
+    assert.deepEqual(out.solveHistory, []);
+  });
+});
