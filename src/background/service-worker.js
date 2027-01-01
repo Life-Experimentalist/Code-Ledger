@@ -109,7 +109,7 @@ import {
   migrateTagsToCanonical,
   migrateStrandedAIKeys,
 } from "./migration-manager.js";
-import { SyncEngine, importFromRepo, applyImport } from "./sync-engine.js";
+import { SyncEngine, importFromRepo, applyImport, MERGED_AWAY_KEY } from "./sync-engine.js";
 import { detectDuplicate, normalizeCode } from "../core/duplicate-detector.js";
 import {
   autoSyncSettings,
@@ -1961,6 +1961,9 @@ async function handleResyncAll(mode = "bulk", commitType = "chore") {
   }
   try {
     const result = await _handleResyncAllInner(mode, commitType);
+    // The repo's index.json now matches this device, so records merged away
+    // locally are gone from it and no longer need shielding from the sync.
+    await browserStorage.local.remove(MERGED_AWAY_KEY).catch(() => {});
     return result;
   } finally {
     _resyncInProgress = false;
@@ -4468,6 +4471,19 @@ try {
             );
             await Storage.saveProblem(merged, { replace: true });
             for (const id of pl.remove) await Storage.deleteProblem(id);
+          }
+          // The repo's index.json still lists the removed records until the
+          // next commit. Remember them so a sync in between does not import
+          // them straight back and undo the merge.
+          const gone = plans.flatMap((pl) => pl.remove);
+          if (gone.length) {
+            const prev =
+              (await browserStorage.local.get(MERGED_AWAY_KEY).catch(() => ({})))?.[
+                MERGED_AWAY_KEY
+              ] || {};
+            const now = Date.now();
+            for (const id of gone) prev[id] = now;
+            await browserStorage.local.set({ [MERGED_AWAY_KEY]: prev }).catch(() => {});
           }
           dbg.log(`onMessage(GFG_MERGE_DUPLICATES): merged ${plans.length} group(s)`);
         }

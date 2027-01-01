@@ -41,6 +41,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- GeeksForGeeks date repair no longer treats real dates as import stamps. GFG publishes solve dates by day, so three problems solved on one day shared a timestamp and were offered for "repair", which could blank them to "date unknown".
+- GeeksForGeeks duplicate merge and re-import no longer fold two different problems that share a name (`sum-of-array2326`, `sum-of-array5512`) into one record. A duplicate holding different code is kept as an alternative solution instead of being dropped.
+- A GeeksForGeeks duplicate merge is no longer undone by the next sync: merged-away records are shielded until a commit removes them from `index.json`, and an import that only merged or repaired now pushes that to the repo.
+- A profile import with no solve date can no longer blank the date, code, language, tags or difficulty of a problem already stored.
+- GeeksForGeeks code recovery no longer stamps the current time on a problem whose solve date is unknown.
+- AtCoder: a submission still judging when "my submissions" loads (the normal case right after submitting) is now captured; it used to be filed as history. Another user's accepted submission page is no longer saved as your solve.
+- CSES: the submission time is read with the site's UTC offset, so a fresh result is not mistaken for an old one.
+- Rebuild repository and repo reset no longer delete `backups/`, `config/`, `.codeledger/` or `.github/`; they rebuild the solution files, as their description says.
 - The library page now follows settings changes made elsewhere (welcome-page setup, a second tab,
   the service worker). Previously it read settings once at mount, so after the setup flow the
   "Setup incomplete" banner stayed, the Git panel showed "?" for the account and "/repo" with no

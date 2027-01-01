@@ -66,7 +66,43 @@ export function parseSubmissionDocument(doc) {
     memory: fields.memory || "",
     submittedAt: Number.isFinite(parsed) ? parsed : 0,
     code: codeEl.textContent || "",
+    user: userOf(doc, fields.user),
   };
+}
+
+/** The submitter: the /users/{name} link in the "User" row, else the row text. */
+function userOf(doc, text) {
+  for (const row of doc.querySelectorAll(SELECTORS.submission.infoRows)) {
+    const th = row.querySelector("th");
+    if (!th || fieldFor(th.textContent || "") !== "user") continue;
+    const href = row.querySelector('td a[href^="/users/"]')?.getAttribute("href") || "";
+    const m = href.match(/^\/users\/([^/?#]+)/);
+    if (m) return m[1];
+    break;
+  }
+  return (
+    String(text || "")
+      .trim()
+      .split(/\s+/)[0] || ""
+  );
+}
+
+/**
+ * The signed-in AtCoder user, or "" when signed out or not found. AtCoder sets
+ * `var userScreenName = "name"` in an inline script on every page; the header
+ * menu's own profile link is the fallback.
+ *
+ * @param {Document} doc
+ */
+export function signedInUser(doc) {
+  for (const script of doc.querySelectorAll("script:not([src])")) {
+    const m = (script.textContent || "").match(/userScreenName\s*=\s*["']([^"']*)["']/);
+    if (m) return m[1];
+  }
+  const link = doc.querySelector(
+    '.navbar-right a[href^="/users/"], #navbar-collapse .dropdown-menu a[href^="/users/"], .header-mypage a[href^="/users/"]',
+  );
+  return link?.getAttribute("href")?.match(/^\/users\/([^/?#]+)/)?.[1] || "";
 }
 
 /**

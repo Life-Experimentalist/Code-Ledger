@@ -242,15 +242,16 @@ const DATE_KEY_RE = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/;
 async function offerDuplicateMerge(show) {
   const send = (m) => new Promise((res) => runtime.sendMessage(m, (r) => res(r || {})));
   const plan = await send({ type: "GFG_MERGE_DUPLICATES", apply: false });
-  if (!plan.ok || !plan.count) return;
+  if (!plan.ok || !plan.count) return false;
   const removed = plan.plans.reduce((n, p) => n + p.remove.length, 0);
   const ok = window.confirm(
     `${plan.count} GeeksForGeeks problem(s) are stored more than once under different URL spellings ` +
       `(${removed} extra record(s)).\n\nMerge each group into one record? Code, notes and every solve date are kept.`,
   );
-  if (!ok) return;
+  if (!ok) return false;
   const done = await send({ type: "GFG_MERGE_DUPLICATES", apply: true });
   show(done.ok ? `Merged ${done.count} duplicate group(s).` : `Merge failed: ${done.error}`);
+  return !!done.ok;
 }
 
 /**
@@ -260,16 +261,17 @@ async function offerDuplicateMerge(show) {
 async function offerDateRepair(solveDates, show) {
   const send = (m) => new Promise((res) => runtime.sendMessage(m, (r) => res(r || {})));
   const plan = await send({ type: "GFG_REPAIR_DATES", realDates: solveDates, apply: false });
-  if (!plan.ok || !plan.count) return;
+  if (!plan.ok || !plan.count) return false;
   const dated = plan.changes.filter((c) => c.to).length;
   const ok = window.confirm(
     `${plan.count} GeeksForGeeks solves carry the import time as their solve date.\n\n` +
       `${dated} can get their real date; ${plan.count - dated} will be marked "date unknown" ` +
       `(they still count for points, but not for streaks or the heatmap).\n\nFix them now?`,
   );
-  if (!ok) return;
+  if (!ok) return false;
   const done = await send({ type: "GFG_REPAIR_DATES", realDates: solveDates, apply: true });
   show(done.ok ? `Fixed ${done.count} solve date(s).` : `Date repair failed: ${done.error}`);
+  return !!done.ok;
 }
 
 /**
@@ -653,8 +655,16 @@ async function runProfileImport(makeProblemId, btn) {
 
     // Records an older build stamped with the import time. Preview first, fix
     // only on an explicit yes — it rewrites dates the user may have seen.
-    await offerDateRepair(solveDates, show);
-    await offerDuplicateMerge(show);
+    // Either one changes stored records without adding any, so nothing
+    // further down is guaranteed to commit them. `pushExisting` sends them to
+    // the repo on the paths that end before the import's own sync.
+    let touchedExisting = false;
+    if (await offerDateRepair(solveDates, show)) touchedExisting = true;
+    if (await offerDuplicateMerge(show)) touchedExisting = true;
+    const pushExisting = () => {
+      if (!touchedExisting) return;
+      runtime.sendMessage({ type: "RESYNC_ALL", mode: "bulk", commitType: "chore" }, () => {});
+    };
 
     const undated = submissions.filter((s) => !solveDates[s.slug]).length;
     show(
@@ -744,11 +754,21 @@ async function runProfileImport(makeProblemId, btn) {
           `Nothing stored is overwritten or removed. Continue?`,
       );
       if (!go) {
-        show("Import cancelled — nothing changed.");
+        show(
+          touchedExisting
+            ? "Import cancelled — the fixes you approved above were kept."
+            : "Import cancelled — nothing changed.",
+        );
+        pushExisting();
         btn.disabled = false;
         return;
       }
-      await send({ type: "GFG_MERGE_INCOMING", problems: bulkProblems, apply: true });
+      const applied = await send({
+        type: "GFG_MERGE_INCOMING",
+        problems: bulkProblems,
+        apply: true,
+      });
+      if (applied.ok && applied.update > 0) touchedExisting = true;
     }
     const newSlugs = new Set(preview.ok ? preview.newSlugs : bulkProblems.map((p) => p.titleSlug));
     const filteredProblems = bulkProblems.filter((p) => newSlugs.has(p.titleSlug));
@@ -756,6 +776,7 @@ async function runProfileImport(makeProblemId, btn) {
 
     if (filteredProblems.length === 0) {
       show(`All ${bulkProblems.length} problems already imported. Nothing new to add.`);
+      pushExisting();
       btn.textContent = "✓ Already up to date";
       btn.style.color = "#34d399";
       btn.disabled = false;

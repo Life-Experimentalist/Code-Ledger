@@ -436,6 +436,37 @@ export const Storage = {
         if (sorted.length > 1) {
           mergedProblem.timestamp = sorted[sorted.length - 1];
           mergedProblem.solveHistory = sorted.slice(0, -1);
+        } else if (sorted.length === 1) {
+          // An incoming record with no date (a profile import GFG published no
+          // date for) must not blank the date already stored.
+          mergedProblem.timestamp = sorted[0];
+        }
+        if (sorted.length) {
+          delete mergedProblem._solveDateUnknown;
+          delete mergedProblem.solveDateUnknown;
+        }
+        // A profile import knows the problem was solved and little else. Its
+        // placeholders never replace real details already stored.
+        // (A stored import being re-saved carries the same `importedAt`; only
+        // a fresh import run has a new one.)
+        if (
+          problem._importedFromProfile &&
+          Number(problem.importedAt) !== Number(existing.importedAt)
+        ) {
+          const blank = (v) =>
+            v == null ||
+            (typeof v === "string" && (!v.trim() || v === "Unknown")) ||
+            (Array.isArray(v) && !v.length);
+          for (const f of ["code", "difficulty", "problemStatement", "topic", "tags", "files"]) {
+            if (blank(problem[f]) && !blank(existing[f])) mergedProblem[f] = existing[f];
+          }
+          if ((!problem.lang || problem.lang.name === "Unknown") && existing.lang) {
+            mergedProblem.lang = existing.lang;
+          }
+          for (const f of ["_importedFromProfile", "_needsCodeFetch", "importedAt"]) {
+            if (existing[f] === undefined) delete mergedProblem[f];
+            else mergedProblem[f] = existing[f];
+          }
         }
       }
     } catch (e) {

@@ -22,6 +22,7 @@ import {
   parseSubmissionDocument,
   parseSubmissionList,
   isFinalStatus,
+  signedInUser,
 } from "./submission-parser.js";
 import { resolveLanguageLabel } from "../../../core/lang-resolver.js";
 import { registerPlatformPrompt } from "../../../core/ai-prompts.js";
@@ -88,12 +89,22 @@ Be concise. Max 200 words.`;
 
     if (page.type === PAGE_TYPES.SUBMISSION) {
       const parsed = parseSubmissionDocument(document);
-      if (parsed?.accepted && Date.now() - parsed.submittedAt < FRESH_MS) {
+      // Submission pages are public. Someone else's fresh AC is not a solve of
+      // yours, so the page must name the signed-in user as its author.
+      const me = signedInUser(document);
+      const mine = !!me && !!parsed?.user && parsed.user.toLowerCase() === me.toLowerCase();
+      if (parsed?.accepted && mine && Date.now() - parsed.submittedAt < FRESH_MS) {
         await this._handleAccepted(page.submissionId, parsed);
+      } else if (parsed?.accepted && !mine) {
+        dbg.log(`Not saving submission ${page.submissionId}: not the signed-in user's`);
       }
     } else if (page.type === PAGE_TYPES.MY_SUBMISSIONS) {
-      // Everything already on screen is history.
-      for (const r of parseSubmissionList(document)) this._seen.add(r.id);
+      // Everything already judged when the page loads is history. A row still
+      // judging is the submission that brought you here (AtCoder redirects to
+      // this list right after a submit), so it stays watched.
+      for (const r of parseSubmissionList(document)) {
+        if (isFinalStatus(r.status)) this._seen.add(r.id);
+      }
       this._poll = setInterval(() => this._tick(), POLL_MS);
     }
   }

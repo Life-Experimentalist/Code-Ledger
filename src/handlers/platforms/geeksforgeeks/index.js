@@ -354,7 +354,9 @@ Be concise. Max 200 words.`;
                         const timeText = timeCell ? timeCell.textContent.trim() : "";
                         const langObj = this._resolveLanguageFromText(langText);
 
-                        let timestamp = Date.now();
+                        // Unparsable means unknown, never "now": a recovered
+                        // old submission is not a solve made today.
+                        let timestamp = null;
                         if (timeText) {
                           const formatted = timeText.replace(" ", "T") + "+05:30";
                           const parsed = Date.parse(formatted);
@@ -409,15 +411,12 @@ Be concise. Max 200 words.`;
 
       // If we recovered methods with real timestamps, update the root timestamp to match the latest one.
       // Otherwise, keep existing timestamp (or use Date.now()).
-      let rootTimestamp = Date.now();
-      if (newMethods.length > 0) {
-        const validTimes = newMethods.map((m) => m.timestamp).filter((t) => t > 0 && !isNaN(t));
-        if (validTimes.length > 0) {
-          rootTimestamp = Math.max(...validTimes);
-        }
-      } else if (existing?.timestamp) {
-        rootTimestamp = existing.timestamp;
-      }
+      // This path recovers code for a problem solved in the past, so it never
+      // stamps the current time: a record whose solve date is unknown stays
+      // unknown until a real submission time turns up.
+      let rootTimestamp = existing?.timestamp || null;
+      const validTimes = newMethods.map((m) => m.timestamp).filter((t) => t > 0 && !isNaN(t));
+      if (validTimes.length > 0) rootTimestamp = Math.max(...validTimes);
 
       const problem = {
         ...(existing || {}),
