@@ -86,3 +86,50 @@ export function gfgIdentityKey(slugOrUrl) {
     .replace(/-?\d{4,}$/, "")
     .replace(/-+$/, "");
 }
+
+/**
+ * The numeric ids a GFG slug carries, by generation: `legacy` is the id glued
+ * to the name (`x1235`, `x-1587115620`, or the old list form `x--1235`),
+ * `modern` is the five-plus digit id after `--` (`x--170646`).
+ *
+ * @param {string} slugOrUrl
+ * @returns {{ legacy: string, modern: string }}
+ */
+export function gfgSlugIds(slugOrUrl) {
+  let s = String(slugOrUrl || "")
+    .trim()
+    .split(/[?#]/)[0]
+    .toLowerCase();
+  const m = s.match(/\/problems\/([^/]+)/);
+  if (m) s = m[1];
+  s = s.replace(/\/[01]$/, "").replace(/\/+$/, "");
+  let legacy = "";
+  let modern = "";
+  const tail = s.match(/^(.*)--(\d+)$/);
+  if (tail) {
+    s = tail[1];
+    if (tail[2].length <= 4 && !/\d$/.test(s)) legacy = tail[2];
+    else modern = tail[2];
+  }
+  if (!legacy) legacy = s.match(/-?(\d{4,})$/)?.[1] || "";
+  return { legacy, modern };
+}
+
+/**
+ * Two slugs with the same identity key are still different problems when both
+ * carry an id of the same generation and the ids differ: GFG reuses names
+ * ("Sum of Array", "Print Pattern") across unrelated problems. Anything less
+ * certain than that is left to the identity key.
+ *
+ * @param {string} a
+ * @param {string} b
+ * @returns {boolean}
+ */
+export function gfgSlugsConflict(a, b) {
+  const x = gfgSlugIds(a);
+  const y = gfgSlugIds(b);
+  return (
+    (!!x.legacy && !!y.legacy && x.legacy !== y.legacy) ||
+    (!!x.modern && !!y.modern && x.modern !== y.modern)
+  );
+}

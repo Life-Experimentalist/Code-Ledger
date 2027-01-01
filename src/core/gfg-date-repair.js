@@ -40,6 +40,14 @@ function slugOf(p) {
     .replace(/[^a-z0-9]/g, "");
 }
 
+/**
+ * GFG publishes solve dates by day, and the importer stores them as midnight
+ * UTC. Several problems solved on one day therefore share a stamp exactly the
+ * way an import run does, but they are real dates. `Date.now()` never lands on
+ * a whole day, so a midnight stamp is never an import stamp.
+ */
+const isDayStamp = (m) => m % 86_400_000 === 0;
+
 const stampsOf = (p) => [
   toMs(p.timestamp),
   ...(Array.isArray(p.solveHistory) ? p.solveHistory : []).map((h) => toMs(h?.timestamp ?? h)),
@@ -67,7 +75,7 @@ export function planGfgDateRepair(problems, realDates = {}) {
   for (const p of gfg) {
     const secs = new Set(
       stampsOf(p)
-        .filter((m) => !Number.isNaN(m))
+        .filter((m) => !Number.isNaN(m) && !isDayStamp(m))
         .map((m) => Math.floor(m / 1000)),
     );
     for (const sec of secs) (bySecond.get(sec) ?? bySecond.set(sec, []).get(sec)).push(p);
@@ -88,7 +96,7 @@ export function planGfgDateRepair(problems, realDates = {}) {
     const bogus = [
       ...new Set(
         stampsOf(p).filter((m) => {
-          if (Number.isNaN(m)) return false;
+          if (Number.isNaN(m) || isDayStamp(m)) return false;
           if (clusterSecs.has(Math.floor(m / 1000))) return true;
           return (
             !!p._importedFromProfile && !Number.isNaN(imp) && Math.abs(m - imp) <= IMPORT_WINDOW_MS

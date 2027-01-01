@@ -6,7 +6,7 @@
  * (`x`, `x102404`, `x--102404`, …). Pure planner + merger; the service worker
  * decides whether to apply, and previews first.
  */
-import { cleanGfgSlug, gfgIdentityKey } from "./gfg-utils.js";
+import { cleanGfgSlug, gfgIdentityKey, gfgSlugsConflict } from "./gfg-utils.js";
 
 const isGfg = (p) => p?.platform === "geeksforgeeks" || /^gfg-/.test(String(p?.id || ""));
 const slugOf = (p) => String(p.titleSlug || String(p.id || "").replace(/^gfg-/, ""));
@@ -40,12 +40,23 @@ export function planGfgDuplicateMerge(problems) {
   for (const [key, g] of groups) {
     if (g.length < 2) continue;
     const sorted = [...g].sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id));
-    plans.push({
-      key,
-      keep: sorted[0].id,
-      remove: sorted.slice(1).map((p) => p.id),
-      ids: sorted.map((p) => p.id),
-    });
+    // Same name is not always the same problem: records whose ids disagree go
+    // into separate clusters and are never folded into each other.
+    const clusters = [];
+    for (const p of sorted) {
+      const home = clusters.find((c) => c.every((q) => !gfgSlugsConflict(slugOf(p), slugOf(q))));
+      if (home) home.push(p);
+      else clusters.push([p]);
+    }
+    for (const c of clusters) {
+      if (c.length < 2) continue;
+      plans.push({
+        key,
+        keep: c[0].id,
+        remove: c.slice(1).map((p) => p.id),
+        ids: c.map((p) => p.id),
+      });
+    }
   }
   return plans;
 }
@@ -71,15 +82,25 @@ export function mergeGfgDuplicates(keep, others) {
   const notes = [...new Set(all.map((p) => (p.notes || "").trim()).filter(Boolean))];
   if (notes.length) out.notes = notes.join("\n\n");
 
-  const seen = new Set();
-  out.methods = all
-    .flatMap((p) => p.methods || [])
-    .filter((m) => {
-      const k = (m?.code || "").trim();
-      if (!k || seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
+  // A duplicate holding different code is another solution, not a copy: it
+  // becomes an alternative on the survivor instead of being dropped.
+  const alternates = others
+    .filter((o) => (o.code || "").trim() && (o.code || "").trim() !== (out.code || "").trim())
+    .map((o) => ({
+      title: `Merged solution (${o.lang?.name || "unknown"})`,
+      code: o.code,
+      language: o.lang?.name || "",
+      lang: o.lang || null,
+      timestamp: o.timestamp || null,
+      description: `Merged from duplicate record ${o.id}`,
+    }));
+  const seen = new Set([(out.code || "").trim()]);
+  out.methods = [...all.flatMap((p) => p.methods || []), ...alternates].filter((m) => {
+    const k = (m?.code || "").trim();
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 
   const stamps = [
     ...new Set(
@@ -187,13 +208,17 @@ export function planGfgIncomingMerge(stored, incoming) {
   const byKey = new Map();
   for (const p of (stored || []).filter(isGfg)) {
     const k = gfgIdentityKey(slugOf(p));
-    if (k && !byKey.has(k)) byKey.set(k, p);
+    if (k) (byKey.get(k) ?? byKey.set(k, []).get(k)).push(p);
   }
   const updates = [];
   const added = [];
   let unchanged = 0;
   for (const inc of incoming || []) {
-    const hit = byKey.get(gfgIdentityKey(slugOf(inc)));
+    // Same name with a different id is a different problem, so it is added
+    // rather than merged into (and hidden behind) the stored one.
+    const hit = (byKey.get(gfgIdentityKey(slugOf(inc))) || []).find(
+      (p) => !gfgSlugsConflict(slugOf(p), slugOf(inc)),
+    );
     if (!hit) {
       added.push(inc);
       continue;

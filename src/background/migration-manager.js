@@ -177,6 +177,16 @@ async function _getGitContext() {
  *
  * Refuse instead. The caller turns the throw into a message on the button.
  */
+/**
+ * Paths a rebuild or reset never deletes. These hold things the problem records
+ * cannot regenerate: data snapshots (`backups/`, `config/`), synced settings,
+ * the behaviour bank and roadmaps (`.codeledger/`), and workflows (`.github/`).
+ * Both operations promise to rebuild the solution files, not to clear the repo.
+ */
+const PROTECTED_PREFIXES = ["backups/", "config/", ".codeledger/", ".github/"];
+export const isProtectedRepoPath = (path) =>
+  PROTECTED_PREFIXES.some((prefix) => String(path || "").startsWith(prefix));
+
 function assertLocalNotEmpty(problems, deleteCount, op) {
   if ((problems?.length ?? 0) > 0 || deleteCount === 0) return;
   throw new Error(
@@ -339,7 +349,9 @@ export async function resetRepo() {
     ".nojekyll",
     ".github/workflows/deploy-pages.yml",
   ]);
-  const strayPaths = [...existingPaths].filter((p) => !desiredFiles.has(p) && !INFRA.has(p));
+  const strayPaths = [...existingPaths].filter(
+    (p) => !desiredFiles.has(p) && !INFRA.has(p) && !isProtectedRepoPath(p),
+  );
   assertLocalNotEmpty(problems, strayPaths.length, "Repo reset");
 
   const filesToCommit = [...desiredFiles.entries()].map(([path, content]) => ({
@@ -390,7 +402,7 @@ export async function forceRebuildRepo() {
     ".nojekyll",
     ".github/workflows/deploy-pages.yml",
   ]);
-  const deletable = [...existingPaths].filter((p) => !INFRA.has(p));
+  const deletable = [...existingPaths].filter((p) => !INFRA.has(p) && !isProtectedRepoPath(p));
 
   // Read local storage before committing the deletion. The clear is its own
   // commit, so anything that throws after it — an empty store, or getAllProblems()

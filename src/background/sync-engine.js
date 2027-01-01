@@ -4,6 +4,7 @@
  */
 
 import { Storage } from "../core/storage.js";
+import { storage as browserStorage } from "../lib/browser-compat.js";
 import { reconcileGfgDatesFromRepo } from "../core/gfg-date-repair.js";
 import { CONSTANTS } from "../core/constants.js";
 import { registry } from "../core/handler-registry.js";
@@ -14,6 +15,27 @@ import { flushPendingChatSync, importChatsFromRepo } from "../core/chat-sync.js"
 import { importChatsLocal } from "../core/ai-chat-storage.js";
 
 const dbg = createDebugger("SyncEngine");
+
+/**
+ * Records this device folded into another one (GFG duplicate merge) and then
+ * deleted. Until a commit has taken them out of the repo's index.json they are
+ * still listed there, and importing them back would undo the merge. The service
+ * worker writes this map and clears it after the next successful resync; entries
+ * also lapse on their own so nothing is suppressed forever.
+ */
+export const MERGED_AWAY_KEY = "cl.gfg.mergedAway";
+const MERGED_AWAY_TTL_MS = 14 * 86_400_000;
+
+async function _mergedAwayIds() {
+  try {
+    const res = await browserStorage.local.get(MERGED_AWAY_KEY);
+    const map = res?.[MERGED_AWAY_KEY] || {};
+    const cutoff = Date.now() - MERGED_AWAY_TTL_MS;
+    return new Set(Object.keys(map).filter((id) => Number(map[id]) > cutoff));
+  } catch (_) {
+    return new Set();
+  }
+}
 
 const COMPARE_FIELDS = [
   "title",
@@ -209,8 +231,10 @@ export async function importFromRepo(owner, repo, git) {
 
   const remoteOnly = [];
   const conflicts = [];
+  const mergedAway = await _mergedAwayIds();
 
   for (const remote of remoteProblems) {
+    if (mergedAway.has(remote.id)) continue;
     const local = localByCommitKey.get(_syncCommitKey(remote)) || localById.get(remote.id);
     if (!local) {
       remoteOnly.push(remote);

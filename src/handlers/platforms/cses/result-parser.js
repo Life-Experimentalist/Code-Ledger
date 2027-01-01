@@ -44,7 +44,7 @@ export function parseResultDocument(doc) {
   const accepted = /^ACCEPTED$/i.test(result);
   const final = !/^(PENDING|COMPILING|TESTING|UNKNOWN)?$/i.test(status || result);
 
-  const time = Date.parse(grab(body, "Submission time").replace(" ", "T"));
+  const time = parseCsesTime(grab(body, "Submission time"));
   const rt = body.match(/Time:\s*([\d.]+\s*s)/i);
 
   return {
@@ -58,4 +58,20 @@ export function parseResultDocument(doc) {
     runtime: rt ? rt[1] : "",
     code,
   };
+}
+
+/**
+ * "2026-12-29 10:00:00 +0200" (CSES prints its server offset) or the same with
+ * no offset → epoch ms, NaN when unreadable. Without an offset the time is read
+ * as local, which is the best that can be done.
+ *
+ * @param {string} raw
+ */
+export function parseCsesTime(raw) {
+  const m = String(raw || "").match(
+    /(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)\s*(?:([+-]\d{2}):?(\d{2})|Z)?/,
+  );
+  if (!m) return NaN;
+  const zone = m[3] ? `${m[3]}:${m[4]}` : /Z\s*$/.test(m[0]) ? "Z" : "";
+  return Date.parse(`${m[1]}T${m[2]}${zone}`);
 }
